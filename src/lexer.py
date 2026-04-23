@@ -98,9 +98,25 @@ def t_STRING(t):
 # Identificadores
 def t_ID(t):
     r'[a-zA-Z_][a-zA-Z_0-9]*'
-    t.type = reserved.get(t.value.upper(), 'ID') # Se não for keyword, é ID
+    t.type = reserved.get(t.value.upper(), 'ID') # Se não for keyword, é ID 
     return t
 
+# Ignorar comentários
+def t_COMMENT(t):
+    r'^(!).*'
+    t.lexer.lineno += t.value.count("\n")
+    pass
+
+def t_COMMENT_2(t):
+    r'^(C).*'
+    t.lexer.lineno += t.value.count("\n")
+    pass
+
+def t_COMMENT_3(t):
+    r'^(\*).*'
+    t.lexer.lineno += t.value.count("\n")
+    pass
+    
 # Ignorar espaços e tabs
 t_ignore = " \t\r"
 
