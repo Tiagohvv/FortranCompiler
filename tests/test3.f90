@@ -1,18 +1,20 @@
-module ode1d
-use types, only: dp, pi
-use utils, only: stop_error
-implicit none
-private
-public integrate, normalize, parsefunction, get_val, rk4step, eulerstep, &
-        rk4step2, get_midpoints, rk4_integrate, rk4_integrate_inward, &
-        rk4_integrate_inward2, rk4_integrate3, rk4_integrate4, &
-        rk4_integrate_inward4
-
-contains
-
-subroutine get_val(...)
-...
-end subroutine
-...
-
-end module
+PROGRAM PRIMO
+INTEGER NUM, I
+LOGICAL ISPRIM
+PRINT *, 'Introduza um numero inteiro positivo:'
+READ *, NUM
+ISPRIM = .TRUE.
+I = 2
+20 IF (I .LE. (NUM/2) .AND. ISPRIM) THEN
+IF (MOD(NUM, I) .EQ. 0) THEN
+ISPRIM = .FALSE.
+ENDIF
+I = I + 1
+GOTO 20
+ENDIF
+IF (ISPRIM) THEN
+PRINT *, NUM, ' e um numero primo'
+ELSE
+PRINT *, NUM, ' nao e um numero primo'
+ENDIF
+END
