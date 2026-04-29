@@ -1,9 +1,11 @@
-function f(n) result(r)
-integer, intent(in) :: n
-real(dp) :: r(n)
-integer :: i
-do i = 1, n
-    r(i) = 1.0_dp / i**2
-enddo
-end function
-
+PROGRAM SOMAARR
+INTEGER NUMS(5)
+INTEGER I, SOMA
+SOMA = 0
+PRINT *, 'Introduza 5 numeros inteiros:'
+DO 30 I = 1, 5
+READ *, NUMS(I)
+SOMA = SOMA + NUMS(I)
+30 CONTINUE
+PRINT *, 'A soma dos numeros e: ', SOMA
+END
