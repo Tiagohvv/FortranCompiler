@@ -48,6 +48,9 @@ executableConstruct
     : actionStmt
     | doConstruct
     | ifConstruct
+    | ICON actionStmt
+    | ICON doConstruct
+    | ICON ifConstruct
     ;
 
 typeDeclarationStmt
@@ -269,6 +272,8 @@ subroutineArg
 
 functionSubprogram
     : FUNCTION NAME functionRange
+    | typeSpec FUNCTION NAME functionParList body? endFunctionStmt
+    | typeSpec FUNCTION NAME functionParList endFunctionStmt   
     ;
 
 functionRange
