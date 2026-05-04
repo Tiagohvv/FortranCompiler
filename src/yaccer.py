@@ -131,6 +131,11 @@ def p_loopControl_iter_step(p):
     """loopControl : NAME ASSIGN expression COMMA expression COMMA expression"""
     p[0] = IterLoopControlNode(var=p[1], start=p[3], stop=p[5], step=p[7])
 
+
+def p_loopControl_while(p):
+    """loopControl : WHILE LPAREN expression RPAREN"""
+    p[0] = WhileLoopControlNode(condition=p[3])
+
     
 
 

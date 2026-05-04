@@ -14,6 +14,7 @@ reserved = {
     'ELSE': 'ELSE',
     'ENDIF': 'ENDIF',
     'ELSEIF': 'ELSEIF',
+    'WHILE': 'WHILE',
     'DO': 'DO',
     'ENDDO': 'ENDDO',
     'CONTINUE': 'CONTINUE',

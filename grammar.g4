@@ -26,8 +26,8 @@ mainRange
     ;
 
 endProgramStmt
-    : END
-    | END PROGRAM NAME?
+    : END PROGRAM NAME?
+    | END
     ;
 
 body
@@ -186,6 +186,7 @@ commaLoopControl
 
 loopControl
     : NAME ASSIGN expression COMMA expression commaExpr?
+    | WHILE LPAREN expression RPAREN
     ;
 
 commaExpr
@@ -288,8 +289,8 @@ functionPars
     ;
 
 endFunctionStmt
-    : END
-    | END FUNCTION NAME?
+    : END FUNCTION NAME?
+    | END
     ;
 
 expression
