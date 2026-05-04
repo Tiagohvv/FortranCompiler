@@ -49,6 +49,15 @@ t_COLON = r':'
 t_POWER = r'\*\*'
 t_CONCATOP = r'//'
 
+
+def t_ELSEIF(t):
+    r'(?i:ELSE)\s*(?i:IF)'
+    raw = t.value
+    t.type = 'ELSEIF'
+    t.value = 'ELSEIF'
+    t.lexer.lineno += raw.count("\n")
+    return t
+
 def t_TRUE(t):
     r'\.(?i:TRUE)\.'
     return t
