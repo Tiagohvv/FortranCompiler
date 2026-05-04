@@ -53,16 +53,14 @@ def p_programUnit(p):
 # ═══════════════════════════════════════════════════════════════
 
 def p_mainProgram_named(p):
-    """mainProgram : PROGRAM NAME mainRange"""
-    body, subs = p[3]
-    p[0] = MainProgramNode(name=p[2], body=body, internal_subprograms=subs)
-
-
-def p_mainProgram_unnamed(p):
-    """mainProgram : mainRange"""
-    body, subs = p[1]
-    p[0] = MainProgramNode(name=None, body=body, internal_subprograms=subs)
-
+    """mainProgram : PROGRAM NAME mainRange
+                   | PROGRAM mainRange"""
+    if len(p) == 4:
+        body, subs = p[3]
+        p[0] = MainProgramNode(name=p[2], body=body, internal_subprograms=subs)
+    else:
+        body, subs = p[2]
+        p[0] = MainProgramNode(name=None, body=body, internal_subprograms=subs)
 
 def p_mainRange_body(p):
     """mainRange : body endProgramStmt"""
@@ -252,9 +250,8 @@ def p_typeSpec_real(p):
 
 
 def p_typeSpec_double(p):
-    """typeSpec : DOUBLEPRECISION
-               | DOUBLE PRECISION"""
-    p[0] = TypeSpecNode(name='DOUBLE PRECISION')
+    """typeSpec : DOUBLEPRECISION"""
+    p[0] = TypeSpecNode(name='DOUBLEPRECISION')
 
 
 def p_typeSpec_logical(p):

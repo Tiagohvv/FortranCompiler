@@ -7,8 +7,6 @@ reserved = {
     'REAL': 'REAL',
     'LOGICAL': 'LOGICAL',
     'CHARACTER': 'CHARACTER',
-    'DOUBLE': 'DOUBLE',
-    'PRECISION': 'PRECISION',
     'PRINT': 'PRINT',
     'READ': 'READ',
     'IF': 'IF',
@@ -109,7 +107,7 @@ def t_NEQV(t):
 
 # Regra para números reais
 def t_RDCON(t):
-    r'(\d+\.\d*|\.\d+)'
+    r'(\d+\.\d*|\.\d+|\d+[eE][+-]?\d+|\d+\.\d*[eE][+-]?\d*|\.\d+[eE][+-]?\d+)'
     t.value = float(t.value)
     return t
 

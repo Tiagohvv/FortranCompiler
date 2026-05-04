@@ -78,7 +78,6 @@ typeSpec
     : INTEGER
     | REAL
     | DOUBLEPRECISION
-    | DOUBLE PRECISION
     | LOGICAL
     | CHARACTER
     | CHARACTER STAR charLength
