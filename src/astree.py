@@ -128,7 +128,7 @@ class TypeDeclarationNode(ASTNode):
 
 
 class TypeSpecNode(ASTNode):
-    """typeSpec — tipo base (INTEGER, REAL, LOGICAL, CHARACTER, DOUBLE PRECISION)"""
+    """typeSpec — tipo base (INTEGER, REAL, LOGICAL, CHARACTER, DOUBLEPRECISION)"""
 
     def __init__(self, name: str, kind_expr: Optional["ExprNode"] = None, char_len: Optional["ExprNode"] = None) -> None:
         super().__init__(name=name, kind_expr=kind_expr, char_len=char_len)

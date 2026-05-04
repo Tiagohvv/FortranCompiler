@@ -30,7 +30,7 @@ class SymbolKind(Enum):
 class FortranType(Enum):
     INTEGER          = 'INTEGER'
     REAL             = 'REAL'
-    DOUBLE_PRECISION = 'DOUBLE PRECISION'
+    DOUBLEPRECISION = 'DOUBLEPRECISION'
     LOGICAL          = 'LOGICAL'
     CHARACTER        = 'CHARACTER'
     UNKNOWN          = 'UNKNOWN'
@@ -40,8 +40,7 @@ class FortranType(Enum):
         mapping = {
             'INTEGER': FortranType.INTEGER,
             'REAL': FortranType.REAL,
-            'DOUBLE PRECISION': FortranType.DOUBLE_PRECISION,
-            'DOUBLEPRECISION': FortranType.DOUBLE_PRECISION,
+            'DOUBLEPRECISION': FortranType.DOUBLEPRECISION,
             'LOGICAL': FortranType.LOGICAL,
             'CHARACTER': FortranType.CHARACTER,
         }

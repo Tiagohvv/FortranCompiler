@@ -7,8 +7,6 @@ reserved = {
     'REAL': 'REAL',
     'LOGICAL': 'LOGICAL',
     'CHARACTER': 'CHARACTER',
-    'DOUBLE': 'DOUBLE',
-    'PRECISION': 'PRECISION',
     'PRINT': 'PRINT',
     'READ': 'READ',
     'IF': 'IF',
@@ -16,6 +14,7 @@ reserved = {
     'ELSE': 'ELSE',
     'ENDIF': 'ENDIF',
     'ELSEIF': 'ELSEIF',
+    'WHILE': 'WHILE',
     'DO': 'DO',
     'ENDDO': 'ENDDO',
     'CONTINUE': 'CONTINUE',
@@ -50,6 +49,15 @@ t_RPAREN = r'\)'
 t_COLON = r':'
 t_POWER = r'\*\*'
 t_CONCATOP = r'//'
+
+
+def t_ELSEIF(t):
+    r'(?i:ELSE)\s*(?i:IF)'
+    raw = t.value
+    t.type = 'ELSEIF'
+    t.value = 'ELSEIF'
+    t.lexer.lineno += raw.count("\n")
+    return t
 
 def t_TRUE(t):
     r'\.(?i:TRUE)\.'
@@ -109,7 +117,7 @@ def t_NEQV(t):
 
 # Regra para números reais
 def t_RDCON(t):
-    r'(\d+\.\d*|\.\d+)'
+    r'(\d+\.\d*|\.\d+|\d+[eE][+-]?\d+|\d+\.\d*[eE][+-]?\d*|\.\d+[eE][+-]?\d+)'
     t.value = float(t.value)
     return t
 
