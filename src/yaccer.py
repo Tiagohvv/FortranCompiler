@@ -2,7 +2,7 @@ import argparse
 import sys
 
 import ply.yacc as yacc
-from lexer import lexer, tokens  # noqa: F401  (tokens é necessário para o PLY)
+from lexer import lexer, tokens
 from astree import *
 
 # ─────────────────────────────────────────────────────────────

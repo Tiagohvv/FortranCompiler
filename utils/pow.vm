@@ -1,0 +1,24 @@
+// Support function for exponentiation (A**B)
+// Args: fp[-2]=Base, fp[-1]=Exp
+// Returns: Result in fp[-2]
+pow:
+  PUSHI 1
+powloop:
+  PUSHL -1 
+  PUSHI 0
+  SUP
+  JZ powend
+  PUSHL 0 
+  PUSHL -2 
+  MUL
+  STOREL 0 
+  PUSHL -1
+  PUSHI 1
+  SUB
+  STOREL -1
+  JUMP powloop
+powend:
+  PUSHL 0
+  STOREL -2
+  POP 1
+  RETURN
