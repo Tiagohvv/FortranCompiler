@@ -8,9 +8,17 @@ class Translator:
     def __init__(self):
         self.context = Context()
         self.code = []
-        self.symbol_offsets = {}  # Map symbol name to its index in global memory
+        self.symbol_offsets = {}  # Map symbol name to its index in memory
+        self.global_offsets = {}  # Backup for global offsets when in subprogram
         self.next_offset = 0
+        self.save_global_next = 0
+        self.in_subprogram = False
         self.utils_path = os.path.join(os.path.dirname(__file__), "..", "utils")
+        self.label_count = 0
+
+    def get_unique_label(self, prefix: str) -> str:
+        self.label_count += 1
+        return f"{prefix}{self.label_count}"
 
     def translate(self, node: ASTNode) -> str:
         self.code = []
@@ -85,7 +93,10 @@ class Translator:
                 self.symbol_offsets[sym.name.upper()] = offset
                 self.next_offset += size
                 
-                # No standard F77 initialization in declarations
+                # In subprograms, we need to allocate space on the stack for locals
+                if self.in_subprogram:
+                    for _ in range(size):
+                        self.code.append("PUSHI 0")
             else:
                 pass
 
@@ -110,24 +121,63 @@ class Translator:
         name = node.name.upper()
         if name in self.symbol_offsets:
             offset = self.symbol_offsets[name]
-            self.code.append(f"PUSHG {offset}")
+            if self.in_subprogram:
+                self.code.append(f"PUSHL {offset}")
+            else:
+                self.code.append(f"PUSHG {offset}")
         else:
-            # Semantic error: undefined variable
             self.context.error(f"Undefined variable: {node.name}")
 
-    def visit_AssignmentNode(self, node: AssignmentNode):
-        # 1. Evaluate the expression (right hand side)
-        self.visit(node.value)
-        
-        # 2. Get the offset of the variable
-        name = node.name.upper()
-        if name in self.symbol_offsets:
-            offset = self.symbol_offsets[name]
-            # 3. Store the value
-            # TODO: Handle array subscripts
-            self.code.append(f"STOREG {offset}")
+    def visit_ArrayAccessNode(self, node: ArrayAccessNode):
+        # Calculate the address
+        self.emit_address_calculation(node.name, node.subscripts)
+        # Load the value from that address
+        self.code.append("LOAD 0")
+
+    def emit_address_calculation(self, name, subscripts):
+        offset = self.symbol_offsets.get(name.upper())
+        if offset is None:
+            self.context.error(f"Undefined array: {name}")
+            return
+            
+        # Base address
+        if self.in_subprogram:
+            self.code.append("PUSHFP")
         else:
-            self.context.error(f"Undefined variable: {node.name}")
+            self.code.append("PUSHGP")
+            
+        self.code.append(f"PUSHI {offset}")
+        self.code.append("PADD")
+        
+        # 1D for now: base + (index - 1)
+        if subscripts:
+            sub = subscripts[0]
+            self.visit(sub.index)
+            self.code.append("PUSHI 1")
+            self.code.append("SUB")
+            self.code.append("PADD")
+
+    def visit_AssignmentNode(self, node: AssignmentNode):
+        if node.subscripts:
+            # Array assignment: EWVM STORE expects [address, value]
+            # Calculate the address (a)
+            self.emit_address_calculation(node.name, node.subscripts)
+            # Calculate the value (v)
+            self.visit(node.value)
+            # Store v in a[0]
+            self.code.append("STORE 0")
+        else:
+            # Scalar assignment
+            self.visit(node.value)
+            name = node.name.upper()
+            if name in self.symbol_offsets:
+                offset = self.symbol_offsets[name]
+                if self.in_subprogram:
+                    self.code.append(f"STOREL {offset}")
+                else:
+                    self.code.append(f"STOREG {offset}")
+            else:
+                self.context.error(f"Undefined variable: {node.name}")
 
     def visit_BinaryOpNode(self, node: BinaryOpNode):
         self.visit(node.left)
@@ -184,6 +234,194 @@ class Translator:
         
         # New line at the end of PRINT
         self.code.append("WRITELN")
+
+    def visit_ReadStmtNode(self, node: ReadStmtNode):
+        for item in node.items:
+            # Read string from keyboard
+            self.code.append("READ")
+            
+            # Lookup variable to know its type
+            name = item.name.upper()
+            sym = self.context.lookup(name)
+            if not sym:
+                self.context.error(f"Undefined variable in READ: {item.name}")
+                continue
+            
+            # Convert string to appropriate type
+            if sym.fort_type == FortranType.INTEGER:
+                self.code.append("ATOI")
+            elif sym.fort_type == FortranType.REAL:
+                self.code.append("ATOF")
+            
+            # Store in memory
+            if name in self.symbol_offsets:
+                if item.subscripts:
+                    # EWVM STORE expects [address, value]
+                    # Calculate address
+                    self.emit_address_calculation(item.name, item.subscripts)
+                    # Swap so address is below the value from READ+ATOI
+                    self.code.append("SWAP")
+                    self.code.append("STORE 0")
+                else:
+                    offset = self.symbol_offsets[name]
+                    if self.in_subprogram:
+                        self.code.append(f"STOREL {offset}")
+                    else:
+                        self.code.append(f"STOREG {offset}")
+            else:
+                self.context.error(f"Offset not found for variable: {item.name}")
+
+    def visit_SubscriptNode(self, node: SubscriptNode):
+        self.visit(node.index)
+
+    def visit_LabelDoNode(self, node: LabelDoNode):
+        # DO label var = start, stop, step
+        if isinstance(node.loop_control, IterLoopControlNode):
+            ctrl = node.loop_control
+            # Initialize variable
+            self.visit(ctrl.start)
+            name = ctrl.var.upper()
+            offset = self.symbol_offsets.get(name)
+            if self.in_subprogram:
+                self.code.append(f"STOREL {offset}")
+            else:
+                self.code.append(f"STOREG {offset}")
+            
+            # Labels
+            start_label = self.get_unique_label("loopstart")
+            end_label = self.get_unique_label("loopend")
+            
+            self.code.append(f"{start_label}:")
+            
+            # Check condition (I <= stop)
+            if self.in_subprogram:
+                self.code.append(f"PUSHL {offset}")
+            else:
+                self.code.append(f"PUSHG {offset}")
+            self.visit(ctrl.stop)
+            self.code.append("INFEQ")
+            self.code.append(f"JZ {end_label}")
+            
+            # Visit body
+            self.visit(node.body)
+            # handle end_action if any
+            if node.end_action:
+                self.visit(node.end_action)
+            
+            # Increment
+            if self.in_subprogram:
+                self.code.append(f"PUSHL {offset}")
+            else:
+                self.code.append(f"PUSHG {offset}")
+                
+            if ctrl.step:
+                self.visit(ctrl.step)
+            else:
+                self.code.append("PUSHI 1")
+            self.code.append("ADD")
+            
+            if self.in_subprogram:
+                self.code.append(f"STOREL {offset}")
+            else:
+                self.code.append(f"STOREG {offset}")
+            
+            # Jump back
+            self.code.append(f"JUMP {start_label}")
+            self.code.append(f"{end_label}:")
+
+    def visit_BlockDoNode(self, node: BlockDoNode):
+        # DO ... ENDDO
+        if isinstance(node.loop_control, IterLoopControlNode):
+            ctrl = node.loop_control
+            self.visit(ctrl.start)
+            name = ctrl.var.upper()
+            offset = self.symbol_offsets.get(name)
+            if self.in_subprogram:
+                self.code.append(f"STOREL {offset}")
+            else:
+                self.code.append(f"STOREG {offset}")
+            
+            start_label = self.get_unique_label("dostart")
+            end_label = self.get_unique_label("doend")
+            
+            self.code.append(f"{start_label}:")
+            if self.in_subprogram:
+                self.code.append(f"PUSHL {offset}")
+            else:
+                self.code.append(f"PUSHG {offset}")
+            self.visit(ctrl.stop)
+            self.code.append("INFEQ")
+            self.code.append(f"JZ {end_label}")
+            
+            self.visit(node.body)
+            
+            if self.in_subprogram:
+                self.code.append(f"PUSHL {offset}")
+            else:
+                self.code.append(f"PUSHG {offset}")
+                
+            if ctrl.step:
+                self.visit(ctrl.step)
+            else:
+                self.code.append("PUSHI 1")
+            self.code.append("ADD")
+            
+            if self.in_subprogram:
+                self.code.append(f"STOREL {offset}")
+            else:
+                self.code.append(f"STOREG {offset}")
+            
+            self.code.append(f"JUMP {start_label}")
+            self.code.append(f"{end_label}:")
+
+    def visit_FunctionNode(self, node: FunctionNode):
+        # Start subprogram mode
+        old_offsets = self.symbol_offsets
+        old_next = self.next_offset
+        self.symbol_offsets = {}
+        self.next_offset = 0
+        self.in_subprogram = True
+        
+        # Enter Scope
+        self.context.enter_scope(node.name, ScopeKind.FUNCTION)
+        
+        # Label
+        self.code.append(f"\n// --- Function {node.name} ---")
+        self.code.append(f"{node.name.lower()}:")
+        
+        # Parameters (negative offsets)
+        num_params = len(node.params)
+        for i, param in enumerate(node.params):
+            # fp[-1] is last param, fp[-2] second last...
+            offset = i - num_params
+            self.symbol_offsets[param.upper()] = offset
+            # Register in context scope
+            self.context.declare(make_variable(param, FortranType.INTEGER))
+            
+        # Result variable maps to first param slot
+        self.symbol_offsets[node.name.upper()] = -num_params
+        
+        # Body
+        if node.body:
+            self.visit(node.body)
+            
+        # Default return (only if not already returned)
+        if not self.code or self.code[-1] != "RETURN":
+            if self.next_offset > 0:
+                self.code.append(f"POP {self.next_offset}")
+            self.code.append("RETURN")
+        
+        # Restore global state
+        self.context.exit_scope()
+        self.symbol_offsets = old_offsets
+        self.next_offset = old_next
+        self.in_subprogram = False
+
+    def visit_ReturnNode(self, node: ReturnNode):
+        # Clean up locals before returning
+        if self.next_offset > 0:
+            self.code.append(f"POP {self.next_offset}")
+        self.code.append("RETURN")
 
     def infer_type(self, node: ASTNode) -> FortranType:
         """Simple type inference helper."""

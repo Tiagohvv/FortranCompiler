@@ -51,3 +51,9 @@ python3 src/yaccer.py tests/test1.f90
 ## Contribuições
 
 Este projeto é um exercício acadêmico para o curso de Processamento de Linguagens.
+
+## Todo
+
+- Remover strings que já não vão mais ser usadas
+- Otimizar o código
+- Adicionar mais testes

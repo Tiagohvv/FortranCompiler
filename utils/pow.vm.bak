@@ -1,6 +1,3 @@
-// Support function for exponentiation (A**B)
-// Args: fp[-2]=Base, fp[-1]=Exp
-// Returns: Result in fp[-2]
 pow:
   PUSHI 1
 powloop:
