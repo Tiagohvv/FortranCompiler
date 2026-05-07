@@ -232,6 +232,10 @@ class Context:
     def __init__(self) -> None:
         self._stack: List[Scope] = []
         self.errors: List[str] = []
+        self.symbol_offsets: Dict[str, int] = {}
+        self.next_offset: int = 0
+        self.in_subprogram: bool = False
+        self.label_count: int = 0
  
     # ── gestão de âmbitos ─────────────────────────────────────
  

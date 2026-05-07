@@ -6,18 +6,18 @@ program
 
   if ( grade >= 90 ) then
      print *
-     print *, A
+     print *, 'A'
   else if ( grade >= 80 ) then
      print *
-     print *, B
+     print *, 'B'
   else if ( grade >= 70 ) then
      print *
-     print *, C
+     print *, 'C'
   else if ( grade >= 60 ) then
      print *
-     print *, D
+     print *, 'D'
   else
      print *
-     print *,  F                
+     print *, 'F'                
   end if
 end  

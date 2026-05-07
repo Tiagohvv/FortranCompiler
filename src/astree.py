@@ -2,6 +2,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, List, Optional
 
+from context import Context, FortranType, ScopeKind, make_array, make_variable
+
 
 # ─────────────────────────────────────────────────────────────
 # Classe base abstracta
@@ -29,13 +31,25 @@ class ASTNode(ABC):
     def _children(self, nodes: List[Optional["ASTNode"]], indent: int) -> str:
         return "".join(self._child(n, indent) for n in nodes)
 
+    def to_vm(self, context: Context) -> str:
+        code = []
+        for attr in vars(self).values():
+            if isinstance(attr, ASTNode):
+                code.append(attr.to_vm(context))
+            elif isinstance(attr, list):
+                for item in attr:
+                    if isinstance(item, ASTNode):
+                        code.append(item.to_vm(context))
+        return _vm_lines(*code)
+
+
 
 # ─────────────────────────────────────────────────────────────
 # Estrutura de topo
 # ─────────────────────────────────────────────────────────────
 
 class ProgramNode(ASTNode):
-    """Nodo raiz — program : executableProgram EOF"""
+    """Nodo raiz - program : executableProgram EOF"""
 
     def __init__(self, units: List["ProgramUnitNode"]) -> None:
         super().__init__(units=units)
@@ -44,6 +58,9 @@ class ProgramNode(ASTNode):
         s = f"{self._ind(indent)}Program\n"
         s += self._children(self.units, indent)
         return s
+
+    def to_vm(self, context: Context) -> str:
+        return _vm_lines(*(unit.to_vm(context) for unit in self.units))
 
 
 class ExecutableProgramNode(ASTNode):
@@ -56,6 +73,9 @@ class ExecutableProgramNode(ASTNode):
         s = f"{self._ind(indent)}ExecutableProgram\n"
         s += self._children(self.units, indent)
         return s
+
+    def to_vm(self, context: Context) -> str:
+        return _vm_lines(*(unit.to_vm(context) for unit in self.units))
 
 
 # ─────────────────────────────────────────────────────────────
@@ -81,6 +101,15 @@ class MainProgramNode(ASTNode):
             s += self._child(sp, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        context.enter_scope(self.name or "MAIN", ScopeKind.PROGRAM)
+        code = []
+        if self.body:
+            code.append(self.body.to_vm(context))
+        code.extend(sub.to_vm(context) for sub in self.internal_subprograms)
+        context.exit_scope()
+        return _vm_lines(*code)
+
 
 # ─────────────────────────────────────────────────────────────
 # Corpo
@@ -97,8 +126,11 @@ class BodyNode(ASTNode):
         s += self._children(self.constructs, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        return _vm_lines(*(construct.to_vm(context) for construct in self.constructs))
 
-# Marcador de união — cada bodyConstruct é spec ou exec
+
+# Marcador de união - cada bodyConstruct é spec ou exec
 BodyConstructNode = ASTNode  # alias semântico
 
 
@@ -126,9 +158,35 @@ class TypeDeclarationNode(ASTNode):
             s += self._child(e, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        fort_type = FortranType.from_str(self.type_spec.name)
+        code = []
+
+        for entity in self.entities:
+            size = 1
+            if entity.array_spec:
+                specs = entity.array_spec if isinstance(entity.array_spec, list) else [entity.array_spec]
+                for spec in specs:
+                    if isinstance(spec, ExplicitShapeSpecNode):
+                        upper = _vm_eval_constant(spec.upper)
+                        lower = _vm_eval_constant(spec.lower) if spec.lower else 1
+                        size *= upper - lower + 1
+
+            symbol = make_variable(entity.name, fort_type) if size == 1 else make_array(entity.name, fort_type, [])
+            if context.declare(symbol):
+                context.symbol_offsets[symbol.name.upper()] = context.next_offset
+                context.next_offset += size
+                if context.in_subprogram:
+                    code.extend("PUSHI 0" for _ in range(size))
+
+            if entity.init_expr:
+                code.extend([entity.init_expr.to_vm(context), _vm_variable_store(context, entity.name)])
+
+        return _vm_lines(*code)
+
 
 class TypeSpecNode(ASTNode):
-    """typeSpec — tipo base (INTEGER, REAL, LOGICAL, CHARACTER, DOUBLEPRECISION)"""
+    """typeSpec - tipo base (INTEGER, REAL, LOGICAL, CHARACTER, DOUBLEPRECISION)"""
 
     def __init__(self, name: str, kind_expr: Optional["ExprNode"] = None, char_len: Optional["ExprNode"] = None) -> None:
         super().__init__(name=name, kind_expr=kind_expr, char_len=char_len)
@@ -151,12 +209,15 @@ class AttrParameterNode(ASTNode):
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}AttrParameter\n"
 
+    def to_vm(self, context: Context) -> str:
+        return ""
+
 
 AttrSpecNode = ASTNode  # union alias
 
 
 class EntityDeclNode(ASTNode):
-    """entityDecl — declaração de uma variável/array com dimensão e/ou valor inicial"""
+    """entityDecl - declaração de uma variável/array com dimensão e/ou valor inicial"""
 
     def __init__(
         self,
@@ -181,6 +242,9 @@ class EntityDeclNode(ASTNode):
             s += self._child(self.init_expr, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        return ""
+
 
 # ─────────────────────────────────────────────────────────────
 # Especificações de array
@@ -201,7 +265,7 @@ class ExplicitShapeSpecNode(ASTNode):
 
 
 class AssumedSizeSpecNode(ASTNode):
-    """assumedSizeSpec — A(*) ou A(n:*)"""
+    """assumedSizeSpec - A(*) ou A(n:*)"""
 
     def __init__(
         self,
@@ -237,6 +301,8 @@ class ParameterStmtNode(ASTNode):
         s += self._children(self.defs, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        return _vm_lines(*(definition.to_vm(context) for definition in self.defs))
 
 class NamedConstantDefNode(ASTNode):
     """namedConstantDef : NAME = expression"""
@@ -248,6 +314,11 @@ class NamedConstantDefNode(ASTNode):
         s = f"{self._ind(indent)}NamedConstantDef({self.name})\n"
         s += self._child(self.value, indent)
         return s
+
+    def to_vm(self, context: Context) -> str:
+        if self.name.upper() not in context.symbol_offsets:
+            return ""
+        return _vm_lines(self.value.to_vm(context), _vm_variable_store(context, self.name))
 
 
 # ─────────────────────────────────────────────────────────────
@@ -274,9 +345,18 @@ class AssignmentNode(ASTNode):
         s += self._child(self.value, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        if self.subscripts:
+            return _vm_lines(
+                _vm_address(context, self.name, self.subscripts),
+                self.value.to_vm(context),
+                "STORE 0",
+            )
+        return _vm_lines(self.value.to_vm(context), _vm_variable_store(context, self.name))
+
 
 # ─────────────────────────────────────────────────────────────
-# Controlo de fluxo — IF
+# Controlo de fluxo - IF
 # ─────────────────────────────────────────────────────────────
 
 class IfConstructNode(ASTNode):
@@ -308,6 +388,26 @@ class IfConstructNode(ASTNode):
             s += self.else_body.to_string(indent + 2)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        end_label = _vm_unique_label(context, "ifend")
+        next_label = _vm_unique_label(context, "ifnext")
+        code = [self.condition.to_vm(context), f"JZ {next_label}"]
+        if self.then_body:
+            code.append(self.then_body.to_vm(context))
+        code.extend([f"JUMP {end_label}", f"{next_label}:"])
+
+        for clause in self.elseif_clauses:
+            next_label = _vm_unique_label(context, "ifnext")
+            code.extend([clause.condition.to_vm(context), f"JZ {next_label}"])
+            if clause.body:
+                code.append(clause.body.to_vm(context))
+            code.extend([f"JUMP {end_label}", f"{next_label}:"])
+
+        if self.else_body:
+            code.append(self.else_body.to_vm(context))
+        code.append(f"{end_label}:")
+        return _vm_lines(*code)
+
 
 class ElseIfClauseNode(ASTNode):
     """elseIfConstruct : ELSEIF(cond) THEN body?"""
@@ -335,9 +435,13 @@ class IfStmtNode(ASTNode):
         s += self._child(self.action, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        end_label = _vm_unique_label(context, "ifstmtend")
+        return _vm_lines(self.condition.to_vm(context), f"JZ {end_label}", self.action.to_vm(context), f"{end_label}:")
+
 
 # ─────────────────────────────────────────────────────────────
-# Controlo de fluxo — DO
+# Controlo de fluxo - DO
 # ─────────────────────────────────────────────────────────────
 
 class LabelDoNode(ASTNode):
@@ -361,6 +465,9 @@ class LabelDoNode(ASTNode):
         s += self._child(self.body, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        return _do_loop_to_vm(self.loop_control, self.body, context, self.end_action)
+
 
 class BlockDoNode(ASTNode):
     """blockDoConstruct : DO [loopControl] body ENDDO"""
@@ -382,6 +489,9 @@ class BlockDoNode(ASTNode):
             s += self._child(self.loop_control, indent)
         s += self._child(self.body, indent)
         return s
+
+    def to_vm(self, context: Context) -> str:
+        return _do_loop_to_vm(self.loop_control, self.body, context)
 
 
 class IterLoopControlNode(ASTNode):
@@ -418,7 +528,7 @@ class WhileLoopControlNode(ASTNode):
 
 
 # ─────────────────────────────────────────────────────────────
-# Controlo — GOTO, CONTINUE, STOP, RETURN
+# Controlo - GOTO, CONTINUE, STOP, RETURN
 # ─────────────────────────────────────────────────────────────
 
 class GotoNode(ASTNode):
@@ -430,6 +540,9 @@ class GotoNode(ASTNode):
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}Goto(label={self.label})\n"
 
+    def to_vm(self, context: Context) -> str:
+        return f"JUMP label{self.label}"
+
 
 class ContinueNode(ASTNode):
     """continueStmt : CONTINUE"""
@@ -440,6 +553,9 @@ class ContinueNode(ASTNode):
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}Continue\n"
 
+    def to_vm(self, context: Context) -> str:
+        return ""
+
 
 class StopNode(ASTNode):
     """stopStmt : STOP [code]"""
@@ -449,6 +565,9 @@ class StopNode(ASTNode):
 
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}Stop(code={self.code})\n"
+
+    def to_vm(self, context: Context) -> str:
+        return "STOP"
 
 
 class ReturnNode(ASTNode):
@@ -463,9 +582,18 @@ class ReturnNode(ASTNode):
             s += self._child(self.value, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        code = []
+        if self.value:
+            code.append(self.value.to_vm(context))
+        if context.next_offset > 0:
+            code.append(f"POP {context.next_offset}")
+        code.append("RETURN")
+        return _vm_lines(*code)
+
 
 # ─────────────────────────────────────────────────────────────
-# I/O — PRINT e READ
+# I/O - PRINT e READ
 # ─────────────────────────────────────────────────────────────
 
 class PrintStmtNode(ASTNode):
@@ -479,6 +607,20 @@ class PrintStmtNode(ASTNode):
         s += self._children(self.items, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        code = []
+        for item in self.items:
+            code.append(item.to_vm(context))
+            expr_type = _vm_infer_type(context, item)
+            if expr_type == FortranType.REAL:
+                code.append("WRITEF")
+            elif expr_type == FortranType.CHARACTER:
+                code.append("WRITES")
+            else:
+                code.append("WRITEI")
+        code.append("WRITELN")
+        return _vm_lines(*code)
+
 
 class ReadStmtNode(ASTNode):
     """readStmt : READ * , [inputItemList]"""
@@ -490,6 +632,25 @@ class ReadStmtNode(ASTNode):
         s = f"{self._ind(indent)}ReadStmt\n"
         s += self._children(self.items, indent)
         return s
+
+    def to_vm(self, context: Context) -> str:
+        code = []
+        for item in self.items:
+            code.append("READ")
+            sym = context.lookup(item.name)
+            if not sym:
+                context.error(f"Undefined variable in READ: {item.name}")
+                continue
+            if sym.fort_type == FortranType.INTEGER:
+                code.append("ATOI")
+            elif sym.fort_type == FortranType.REAL:
+                code.append("ATOF")
+
+            if item.subscripts:
+                code.extend([_vm_address(context, item.name, item.subscripts), "SWAP", "STORE 0"])
+            else:
+                code.append(_vm_variable_store(context, item.name))
+        return _vm_lines(*code)
 
 
 class InputItemNode(ASTNode):
@@ -505,9 +666,12 @@ class InputItemNode(ASTNode):
                 s += self._child(sub, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        return ""
+
 
 # ─────────────────────────────────────────────────────────────
-# Subprogramas — SUBROUTINE
+# Subprogramas - SUBROUTINE
 # ─────────────────────────────────────────────────────────────
 
 class SubroutineNode(ASTNode):
@@ -529,6 +693,37 @@ class SubroutineNode(ASTNode):
             s += self._child(self.body, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        old_offsets = context.symbol_offsets
+        old_next = context.next_offset
+        old_subprogram = context.in_subprogram
+        context.symbol_offsets = {}
+        context.next_offset = 0
+        context.in_subprogram = True
+        context.enter_scope(self.name, ScopeKind.SUBROUTINE)
+
+        code = [f"\n// --- Subroutine {self.name} ---", f"{self.name.lower()}:"]
+        num_params = len(self.params)
+        for i, param in enumerate(self.params):
+            context.symbol_offsets[param.upper()] = i - num_params
+            context.declare(make_variable(param, FortranType.INTEGER))
+        if self.body:
+            body_code = self.body.to_vm(context)
+            code.append(body_code)
+        else:
+            body_code = ""
+        last_instruction = body_code.strip().splitlines()[-1] if body_code.strip() else ""
+        if last_instruction != "RETURN":
+            if context.next_offset > 0:
+                code.append(f"POP {context.next_offset}")
+            code.append("RETURN")
+
+        context.exit_scope()
+        context.symbol_offsets = old_offsets
+        context.next_offset = old_next
+        context.in_subprogram = old_subprogram
+        return _vm_lines(*code)
+
 
 class CallStmtNode(ASTNode):
     """callStmt : CALL name [(args)]"""
@@ -540,6 +735,10 @@ class CallStmtNode(ASTNode):
         s = f"{self._ind(indent)}Call({self.name})\n"
         s += self._children(self.args, indent)
         return s
+
+    def to_vm(self, context: Context) -> str:
+        args = [arg.to_vm(context) for arg in self.args]
+        return _vm_lines(*args, f"PUSHA {self.name.lower()}", "CALL")
 
 
 class SubroutineArgNode(ASTNode):
@@ -554,9 +753,12 @@ class SubroutineArgNode(ASTNode):
         s += self._child(self.value, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        return self.value.to_vm(context)
+
 
 # ─────────────────────────────────────────────────────────────
-# Subprogramas — FUNCTION
+# Subprogramas - FUNCTION
 # ─────────────────────────────────────────────────────────────
 
 class FunctionNode(ASTNode):
@@ -586,6 +788,40 @@ class FunctionNode(ASTNode):
             s += self._child(self.body, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        old_offsets = context.symbol_offsets
+        old_next = context.next_offset
+        old_subprogram = context.in_subprogram
+        context.symbol_offsets = {}
+        context.next_offset = 0
+        context.in_subprogram = True
+        context.enter_scope(self.name, ScopeKind.FUNCTION)
+
+        code = [f"\n// --- Function {self.name} ---", f"{self.name.lower()}:"]
+        num_params = len(self.params)
+        for i, param in enumerate(self.params):
+            context.symbol_offsets[param.upper()] = i - num_params
+            context.declare(make_variable(param, FortranType.INTEGER))
+        result_name = self.result_var or self.name
+        context.symbol_offsets[result_name.upper()] = -num_params
+
+        if self.body:
+            body_code = self.body.to_vm(context)
+            code.append(body_code)
+        else:
+            body_code = ""
+        last_instruction = body_code.strip().splitlines()[-1] if body_code.strip() else ""
+        if last_instruction != "RETURN":
+            if context.next_offset > 0:
+                code.append(f"POP {context.next_offset}")
+            code.append("RETURN")
+
+        context.exit_scope()
+        context.symbol_offsets = old_offsets
+        context.next_offset = old_next
+        context.in_subprogram = old_subprogram
+        return _vm_lines(*code)
+
 
 # ─────────────────────────────────────────────────────────────
 # Expressões
@@ -606,6 +842,40 @@ class BinaryOpNode(ASTNode):
         s += self._child(self.right, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        code = [self.left.to_vm(context), self.right.to_vm(context)]
+        if self.op == "**":
+            code.extend(["PUSHA pow", "CALL", "POP 1"])
+        else:
+            mapping = {
+                "+": "ADD",
+                "-": "SUB",
+                "*": "MUL",
+                "/": "DIV",
+                "<": "INF",
+                ".LT.": "INF",
+                "<=": "INFEQ",
+                ".LE.": "INFEQ",
+                ">": "SUP",
+                ".GT.": "SUP",
+                ">=": "SUPEQ",
+                ".GE.": "SUPEQ",
+                "==": "EQUAL",
+                ".EQ.": "EQUAL",
+                "/=": "EQUAL\nNOT",
+                ".NE.": "EQUAL\nNOT",
+                "LAND": "AND",
+                "LOR": "OR",
+                "EQV": "EQUAL",
+                "NEQV": "EQUAL\nNOT",
+            }
+            op = mapping.get(self.op)
+            if op:
+                code.append(op)
+            else:
+                context.error(f"Unsupported binary operator: {self.op}")
+        return _vm_lines(*code)
+
 
 class UnaryOpNode(ASTNode):
     """Operação unária: op operand  (ex: .NOT., unário +/-)"""
@@ -618,6 +888,14 @@ class UnaryOpNode(ASTNode):
         s += self._child(self.operand, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        code = [self.operand.to_vm(context)]
+        if self.op == "-":
+            code.extend(["PUSHI -1", "MUL"])
+        elif self.op in ("NOT", ".NOT."):
+            code.append("NOT")
+        return _vm_lines(*code)
+
 
 class VariableNode(ASTNode):
     """primary : NAME  (variável escalar)"""
@@ -627,6 +905,9 @@ class VariableNode(ASTNode):
 
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}Variable({self.name})\n"
+
+    def to_vm(self, context: Context) -> str:
+        return _vm_variable_load(context, self.name)
 
 
 class ArrayAccessNode(ASTNode):
@@ -640,6 +921,9 @@ class ArrayAccessNode(ASTNode):
         s += self._children(self.subscripts, indent)
         return s
 
+    def to_vm(self, context: Context) -> str:
+        return _vm_lines(_vm_address(context, self.name, self.subscripts), "LOAD 0")
+
 
 class FuncCallNoArgsNode(ASTNode):
     """primary : NAME ()"""
@@ -649,6 +933,9 @@ class FuncCallNoArgsNode(ASTNode):
 
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}FuncCallNoArgs({self.name})\n"
+
+    def to_vm(self, context: Context) -> str:
+        return _vm_lines(f"PUSHA {self.name.lower()}", "CALL")
 
 
 class IntLiteralNode(ASTNode):
@@ -660,6 +947,9 @@ class IntLiteralNode(ASTNode):
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}IntLiteral({self.value})\n"
 
+    def to_vm(self, context: Context) -> str:
+        return f"PUSHI {self.value}"
+
 
 class RealLiteralNode(ASTNode):
     """unsignedArithmeticConstant : RDCON"""
@@ -669,6 +959,9 @@ class RealLiteralNode(ASTNode):
 
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}RealLiteral({self.value})\n"
+
+    def to_vm(self, context: Context) -> str:
+        return f"PUSHF {self.value}"
 
 
 class StringLiteralNode(ASTNode):
@@ -680,6 +973,9 @@ class StringLiteralNode(ASTNode):
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}StringLiteral('{self.value}')\n"
 
+    def to_vm(self, context: Context) -> str:
+        return f'PUSHS "{self.value}"'
+
 
 class LogicalLiteralNode(ASTNode):
     """logicalConstant : TRUE | FALSE"""
@@ -689,6 +985,9 @@ class LogicalLiteralNode(ASTNode):
 
     def to_string(self, indent: int = 0) -> str:
         return f"{self._ind(indent)}LogicalLiteral({self.value})\n"
+
+    def to_vm(self, context: Context) -> str:
+        return "PUSHI 1" if self.value else "PUSHI 0"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -705,6 +1004,9 @@ class SubscriptNode(ASTNode):
         s = f"{self._ind(indent)}Subscript\n"
         s += self._child(self.index, indent)
         return s
+
+    def to_vm(self, context: Context) -> str:
+        return self.index.to_vm(context)
 
 
 class SubscriptSectionNode(ASTNode):
@@ -737,3 +1039,113 @@ SectionSubscriptNode = ASTNode  # union alias
 # ─────────────────────────────────────────────────────────────
 
 ProgramUnitNode = ASTNode  # MainProgramNode | FunctionNode | SubroutineNode
+
+
+# ─────────────────────────────────────────────────────────────
+# Geração de código EWVM
+# ─────────────────────────────────────────────────────────────
+
+def _vm_lines(*parts: str) -> str:
+    return "\n".join(part for part in parts if part)
+
+
+def _vm_unique_label(context: Context, prefix: str) -> str:
+    context.label_count += 1
+    return f"{prefix}{context.label_count}"
+
+
+def _vm_eval_constant(node: ASTNode) -> int:
+    if isinstance(node, IntLiteralNode):
+        return node.value
+    return 1
+
+
+def _vm_variable_load(context: Context, name: str) -> str:
+    offset = context.symbol_offsets.get(name.upper())
+    if offset is None:
+        context.error(f"Undefined variable: {name}")
+        return ""
+    return f"PUSHL {offset}" if context.in_subprogram else f"PUSHG {offset}"
+
+
+def _vm_variable_store(context: Context, name: str) -> str:
+    offset = context.symbol_offsets.get(name.upper())
+    if offset is None:
+        context.error(f"Undefined variable: {name}")
+        return ""
+    return f"STOREL {offset}" if context.in_subprogram else f"STOREG {offset}"
+
+
+def _vm_address(context: Context, name: str, subscripts: Optional[List[ASTNode]]) -> str:
+    offset = context.symbol_offsets.get(name.upper())
+    if offset is None:
+        context.error(f"Undefined array: {name}")
+        return ""
+
+    code = ["PUSHFP" if context.in_subprogram else "PUSHGP", f"PUSHI {offset}", "PADD"]
+    if subscripts:
+        sub = subscripts[0]
+        if isinstance(sub, SubscriptNode):
+            code.extend([sub.index.to_vm(context), "PUSHI 1", "SUB", "PADD"])
+        else:
+            context.error("Array sections are not supported in VM generation")
+    return _vm_lines(*code)
+
+
+def _vm_infer_type(context: Context, node: ASTNode) -> FortranType:
+    if isinstance(node, IntLiteralNode):
+        return FortranType.INTEGER
+    if isinstance(node, RealLiteralNode):
+        return FortranType.REAL
+    if isinstance(node, StringLiteralNode):
+        return FortranType.CHARACTER
+    if isinstance(node, LogicalLiteralNode):
+        return FortranType.LOGICAL
+    if isinstance(node, VariableNode):
+        sym = context.lookup(node.name)
+        if sym:
+            return sym.fort_type
+    if isinstance(node, BinaryOpNode):
+        return _vm_infer_type(context, node.left)
+    return FortranType.INTEGER
+
+
+def _do_loop_to_vm(loop_control: Optional[ASTNode], body: BodyNode, context: Context, end_action: Optional[ASTNode] = None) -> str:
+    if isinstance(loop_control, IterLoopControlNode):
+        start_label = _vm_unique_label(context, "dostart")
+        end_label = _vm_unique_label(context, "doend")
+        code = [
+            loop_control.start.to_vm(context),
+            _vm_variable_store(context, loop_control.var),
+            f"{start_label}:",
+            _vm_variable_load(context, loop_control.var),
+            loop_control.stop.to_vm(context),
+            "INFEQ",
+            f"JZ {end_label}",
+            body.to_vm(context),
+        ]
+        if end_action:
+            code.append(end_action.to_vm(context))
+        code.extend([
+            _vm_variable_load(context, loop_control.var),
+            loop_control.step.to_vm(context) if loop_control.step else "PUSHI 1",
+            "ADD",
+            _vm_variable_store(context, loop_control.var),
+            f"JUMP {start_label}",
+            f"{end_label}:",
+        ])
+        return _vm_lines(*code)
+
+    if isinstance(loop_control, WhileLoopControlNode):
+        start_label = _vm_unique_label(context, "whilestart")
+        end_label = _vm_unique_label(context, "whileend")
+        return _vm_lines(
+            f"{start_label}:",
+            loop_control.condition.to_vm(context),
+            f"JZ {end_label}",
+            body.to_vm(context),
+            f"JUMP {start_label}",
+            f"{end_label}:",
+        )
+
+    return body.to_vm(context)

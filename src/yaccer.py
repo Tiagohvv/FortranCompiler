@@ -1,9 +1,12 @@
 import argparse
+import os
 import sys
 
 import ply.yacc as yacc
 from lexer import lexer, tokens
 from astree import *
+from context import Context
+from utils_loader import load_utilities
 
 # ─────────────────────────────────────────────────────────────
 # Precedências
@@ -907,14 +910,27 @@ def parse_file(path: str):
     return parser.parse(source, lexer=lexer)
 
 
+def compile_to_vm(ast: ASTNode) -> str:
+    context = Context()
+    body_code = ast.to_vm(context)
+    body_lines = [line for line in body_code.splitlines() if line]
+    allocations = ["PUSHI 0"] * context.next_offset
+    utils_path = os.path.join(os.path.dirname(__file__), "..", "utils")
+    support_functions = load_utilities(utils_path)
+    return "\n".join(allocations + ["START"] + body_lines + ["STOP"] + support_functions)
+
+
 def main(argv=None):
     parser_cli = argparse.ArgumentParser(
         description="Parse um ficheiro Fortran 90 e imprime a AST."
     )
     parser_cli.add_argument("path", help="caminho para o ficheiro Fortran 90")
     args = parser_cli.parse_args(argv)
+
     ast = parse_file(args.path)
+    code = compile_to_vm(ast) if ast else "Parsing falhou"
     print(ast.to_string() if ast else "Parsing falhou")
+    print(code)
 
 
 if __name__ == "__main__":
