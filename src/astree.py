@@ -163,21 +163,34 @@ class TypeDeclarationNode(ASTNode):
         code = []
 
         for entity in self.entities:
-            size = 1
-            if entity.array_spec:
-                specs = entity.array_spec if isinstance(entity.array_spec, list) else [entity.array_spec]
-                for spec in specs:
-                    if isinstance(spec, ExplicitShapeSpecNode):
-                        upper = _vm_eval_constant(spec.upper)
-                        lower = _vm_eval_constant(spec.lower) if spec.lower else 1
-                        size *= upper - lower + 1
+            specs = _vm_array_specs(entity)
+            is_array = bool(specs)
+            is_dynamic = any(
+                isinstance(spec, ExplicitShapeSpecNode)
+                and (
+                    not _vm_is_constant(spec.upper)
+                    or (spec.lower is not None and not _vm_is_constant(spec.lower))
+                )
+                for spec in specs
+            )
+            size = 1 if is_dynamic else _vm_static_array_size(specs)
 
-            symbol = make_variable(entity.name, fort_type) if size == 1 else make_array(entity.name, fort_type, [])
+            symbol = make_array(entity.name, fort_type, []) if is_array else make_variable(entity.name, fort_type)
             if context.declare(symbol):
                 context.symbol_offsets[symbol.name.upper()] = context.next_offset
-                context.next_offset += size
+                context.next_offset += 1 if is_dynamic else size
+                if is_array:
+                    key = symbol.name.upper()
+                    context.array_storage[key] = "dynamic" if is_dynamic else "static"
+                    context.array_lower_bounds[key] = [
+                        spec.lower if isinstance(spec, ExplicitShapeSpecNode) and spec.lower else IntLiteralNode(1)
+                        for spec in specs
+                    ]
                 if context.in_subprogram:
-                    code.extend("PUSHI 0" for _ in range(size))
+                    code.extend("PUSHI 0" for _ in range(1 if is_dynamic else size))
+
+            if is_dynamic:
+                code.extend([_vm_array_element_count(specs, context), "ALLOCN", _vm_variable_store(context, entity.name)])
 
             if entity.init_expr:
                 code.extend([entity.init_expr.to_vm(context), _vm_variable_store(context, entity.name)])
@@ -1054,10 +1067,47 @@ def _vm_unique_label(context: Context, prefix: str) -> str:
     return f"{prefix}{context.label_count}"
 
 
+def _vm_array_specs(entity: EntityDeclNode) -> List[ASTNode]:
+    if not entity.array_spec:
+        return []
+    return entity.array_spec if isinstance(entity.array_spec, list) else [entity.array_spec]
+
+
+def _vm_is_constant(node: ASTNode) -> bool:
+    return isinstance(node, IntLiteralNode)
+
+
 def _vm_eval_constant(node: ASTNode) -> int:
     if isinstance(node, IntLiteralNode):
         return node.value
     return 1
+
+
+def _vm_static_array_size(specs: List[ASTNode]) -> int:
+    size = 1
+    for spec in specs:
+        if isinstance(spec, ExplicitShapeSpecNode):
+            upper = _vm_eval_constant(spec.upper)
+            lower = _vm_eval_constant(spec.lower) if spec.lower else 1
+            size *= upper - lower + 1
+    return size
+
+
+def _vm_array_element_count(specs: List[ASTNode], context: Context) -> str:
+    counts = []
+    for spec in specs:
+        if isinstance(spec, ExplicitShapeSpecNode):
+            lower = spec.lower.to_vm(context) if spec.lower else "PUSHI 1"
+            counts.append(_vm_lines(spec.upper.to_vm(context), lower, "SUB", "PUSHI 1", "ADD"))
+        else:
+            context.error("Assumed-size arrays are not supported in VM generation")
+    if not counts:
+        return "PUSHI 1"
+
+    code = [counts[0]]
+    for count in counts[1:]:
+        code.extend([count, "MUL"])
+    return _vm_lines(*code)
 
 
 def _vm_variable_load(context: Context, name: str) -> str:
@@ -1077,16 +1127,24 @@ def _vm_variable_store(context: Context, name: str) -> str:
 
 
 def _vm_address(context: Context, name: str, subscripts: Optional[List[ASTNode]]) -> str:
-    offset = context.symbol_offsets.get(name.upper())
+    key = name.upper()
+    offset = context.symbol_offsets.get(key)
     if offset is None:
         context.error(f"Undefined array: {name}")
         return ""
 
-    code = ["PUSHFP" if context.in_subprogram else "PUSHGP", f"PUSHI {offset}", "PADD"]
+    storage = context.array_storage.get(key, "static")
+    if storage == "dynamic":
+        code = [_vm_variable_load(context, name)]
+    else:
+        code = ["PUSHFP" if context.in_subprogram else "PUSHGP", f"PUSHI {offset}", "PADD"]
+
     if subscripts:
         sub = subscripts[0]
         if isinstance(sub, SubscriptNode):
-            code.extend([sub.index.to_vm(context), "PUSHI 1", "SUB", "PADD"])
+            lower_bounds = context.array_lower_bounds.get(key, [IntLiteralNode(1)])
+            lower = lower_bounds[0].to_vm(context) if lower_bounds else "PUSHI 1"
+            code.extend([sub.index.to_vm(context), lower, "SUB", "PADD"])
         else:
             context.error("Array sections are not supported in VM generation")
     return _vm_lines(*code)

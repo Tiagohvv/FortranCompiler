@@ -233,6 +233,8 @@ class Context:
         self._stack: List[Scope] = []
         self.errors: List[str] = []
         self.symbol_offsets: Dict[str, int] = {}
+        self.array_storage: Dict[str, str] = {}
+        self.array_lower_bounds: Dict[str, List[Any]] = {}
         self.next_offset: int = 0
         self.in_subprogram: bool = False
         self.label_count: int = 0
