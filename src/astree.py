@@ -5,9 +5,9 @@ from typing import Any, List, Optional
 from context import Context, FortranType, ScopeKind, make_array, make_variable
 
 
-# ─────────────────────────────────────────────────────────────
-# Classe base abstracta
-# ─────────────────────────────────────────────────────────────
+
+# Classe abstracta
+
 
 class ASTNode(ABC):
     """Classe base de todos os nodos da AST."""
@@ -44,9 +44,9 @@ class ASTNode(ABC):
 
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Estrutura de topo
-# ─────────────────────────────────────────────────────────────
+
 
 class ProgramNode(ASTNode):
     """Nodo raiz - program : executableProgram EOF"""
@@ -78,9 +78,9 @@ class ExecutableProgramNode(ASTNode):
         return _vm_lines(*(unit.to_vm(context) for unit in self.units))
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Programa principal
-# ─────────────────────────────────────────────────────────────
+
 
 class MainProgramNode(ASTNode):
     """mainProgram : programStmt? mainRange"""
@@ -111,9 +111,9 @@ class MainProgramNode(ASTNode):
         return _vm_lines(*code)
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Corpo
-# ─────────────────────────────────────────────────────────────
+
 
 class BodyNode(ASTNode):
     """body : bodyConstruct+"""
@@ -130,13 +130,12 @@ class BodyNode(ASTNode):
         return _vm_lines(*(construct.to_vm(context) for construct in self.constructs))
 
 
-# Marcador de união - cada bodyConstruct é spec ou exec
-BodyConstructNode = ASTNode  # alias semântico
+BodyConstructNode = ASTNode  
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Declarações de tipo
-# ─────────────────────────────────────────────────────────────
+
 
 class TypeDeclarationNode(ASTNode):
     """typeDeclarationStmt : typeSpec entityDeclList"""
@@ -180,7 +179,7 @@ class TypeDeclarationNode(ASTNode):
                 context.symbol_offsets[symbol.name.upper()] = context.next_offset
                 context.next_offset += 1 if is_dynamic else size
                 if is_array:
-                    key = symbol.name.upper()
+                    key = sProgramUniymbol.name.upper()
                     context.array_storage[key] = "dynamic" if is_dynamic else "static"
                     context.array_lower_bounds[key] = [
                         spec.lower if isinstance(spec, ExplicitShapeSpecNode) and spec.lower else IntLiteralNode(1)
@@ -226,7 +225,7 @@ class AttrParameterNode(ASTNode):
         return ""
 
 
-AttrSpecNode = ASTNode  # union alias
+AttrSpecNode = ASTNode  
 
 
 class EntityDeclNode(ASTNode):
@@ -244,7 +243,6 @@ class EntityDeclNode(ASTNode):
     def to_string(self, indent: int = 0) -> str:
         s = f"{self._ind(indent)}EntityDecl({self.name})\n"
         if self.array_spec:
-            # Novo: verifica se é uma lista (explicitShapeSpecList) ou um só nó
             if isinstance(self.array_spec, list):
                 s += self._children(self.array_spec, indent)
             else:
@@ -259,9 +257,9 @@ class EntityDeclNode(ASTNode):
         return ""
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Especificações de array
-# ─────────────────────────────────────────────────────────────
+
 
 class ExplicitShapeSpecNode(ASTNode):
     """explicitShapeSpec : [lower:] upper"""
@@ -296,12 +294,12 @@ class AssumedSizeSpecNode(ASTNode):
         return s
 
 
-ArraySpecNode = ASTNode  # union alias
+ArraySpecNode = ASTNode  
 
 
-# ─────────────────────────────────────────────────────────────
+
 # PARAMETER
-# ─────────────────────────────────────────────────────────────
+
 
 class ParameterStmtNode(ASTNode):
     """parameterStmt : PARAMETER(namedConstantDefList)"""
@@ -334,9 +332,9 @@ class NamedConstantDefNode(ASTNode):
         return _vm_lines(self.value.to_vm(context), _vm_variable_store(context, self.name))
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Atribuição
-# ─────────────────────────────────────────────────────────────
+
 
 class AssignmentNode(ASTNode):
     """assignmentStmt : NAME [( sectionSubscriptList )] = expression"""
@@ -368,9 +366,9 @@ class AssignmentNode(ASTNode):
         return _vm_lines(self.value.to_vm(context), _vm_variable_store(context, self.name))
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Controlo de fluxo - IF
-# ─────────────────────────────────────────────────────────────
+
 
 class IfConstructNode(ASTNode):
     """ifConstruct : IF(cond) THEN body [ELSEIF...]* [ELSE...]? ENDIF"""
@@ -453,9 +451,9 @@ class IfStmtNode(ASTNode):
         return _vm_lines(self.condition.to_vm(context), f"JZ {end_label}", self.action.to_vm(context), f"{end_label}:")
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Controlo de fluxo - DO
-# ─────────────────────────────────────────────────────────────
+
 
 class LabelDoNode(ASTNode):
     """labelDoStmt : DO ICON loopControl body ICON actionStmt"""
@@ -540,9 +538,9 @@ class WhileLoopControlNode(ASTNode):
         return s
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Controlo - GOTO, CONTINUE, STOP, RETURN
-# ─────────────────────────────────────────────────────────────
+
 
 class GotoNode(ASTNode):
     """gotoStmt : GOTO ICON"""
@@ -605,9 +603,9 @@ class ReturnNode(ASTNode):
         return _vm_lines(*code)
 
 
-# ─────────────────────────────────────────────────────────────
+
 # I/O - PRINT e READ
-# ─────────────────────────────────────────────────────────────
+
 
 class PrintStmtNode(ASTNode):
     """printStmt : PRINT *, [outputItemList]"""
@@ -683,9 +681,9 @@ class InputItemNode(ASTNode):
         return ""
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Subprogramas - SUBROUTINE
-# ─────────────────────────────────────────────────────────────
+
 
 class SubroutineNode(ASTNode):
     """subroutineSubprogram : SUBROUTINE name (params) body? END"""
@@ -770,9 +768,9 @@ class SubroutineArgNode(ASTNode):
         return self.value.to_vm(context)
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Subprogramas - FUNCTION
-# ─────────────────────────────────────────────────────────────
+
 
 class FunctionNode(ASTNode):
     """functionSubprogram : FUNCTION name (params) body? END"""
@@ -836,11 +834,11 @@ class FunctionNode(ASTNode):
         return _vm_lines(*code)
 
 
-# ─────────────────────────────────────────────────────────────
-# Expressões
-# ─────────────────────────────────────────────────────────────
 
-ExprNode = ASTNode  # alias semântico
+# Expressões
+
+
+ExprNode = ASTNode 
 
 
 class BinaryOpNode(ASTNode):
@@ -1003,9 +1001,9 @@ class LogicalLiteralNode(ASTNode):
         return "PUSHI 1" if self.value else "PUSHI 0"
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Subscritos de array
-# ─────────────────────────────────────────────────────────────
+
 
 class SubscriptNode(ASTNode):
     """sectionSubscript : expression (índice simples)"""
@@ -1044,19 +1042,15 @@ class SubscriptSectionNode(ASTNode):
         return s
 
 
-SectionSubscriptNode = ASTNode  # union alias
+SectionSubscriptNode = ASTNode  
 
-
-# ─────────────────────────────────────────────────────────────
-# Union alias para ProgramUnitNode
-# ─────────────────────────────────────────────────────────────
 
 ProgramUnitNode = ASTNode  # MainProgramNode | FunctionNode | SubroutineNode
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Geração de código EWVM
-# ─────────────────────────────────────────────────────────────
+
 
 def _vm_lines(*parts: str) -> str:
     return "\n".join(part for part in parts if part)

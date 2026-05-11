@@ -1,23 +1,12 @@
-"""
-context.py
-==========
-Contexto semântico (tabela de símbolos) para o subconjunto de Fortran 90.
- 
-Organização:
-  - Symbol          — entrada individual na tabela de símbolos
-  - Scope           — âmbito (programa, subroutine, function) com a sua tabela local
-  - Context         — pilha de âmbitos; interface principal do compilador
-"""
- 
 from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Dict, List, Optional
  
  
-# ─────────────────────────────────────────────────────────────
+
 # Enumerações
-# ─────────────────────────────────────────────────────────────
+
  
 class SymbolKind(Enum):
     VARIABLE   = auto()
@@ -60,15 +49,15 @@ class ScopeKind(Enum):
     FUNCTION   = auto()
  
  
-# ─────────────────────────────────────────────────────────────
+
 # Símbolo
-# ─────────────────────────────────────────────────────────────
+
  
 @dataclass
 class ArrayDimension:
     """Dimensão de um array: lower..upper (None = assumido / *)."""
-    lower: Optional[Any] = None   # expressão ou inteiro
-    upper: Optional[Any] = None   # expressão, inteiro ou '*'
+    lower: Optional[Any] = None   
+    upper: Optional[Any] = None  
  
     def __str__(self) -> str:
         lo = str(self.lower) if self.lower is not None else '1'
@@ -79,19 +68,7 @@ class ArrayDimension:
 @dataclass
 class Symbol:
     """
-    Entrada na tabela de símbolos.
- 
-    Campos:
-      name       — nome do símbolo (maiúsculas, normalizado)
-      kind       — tipo de símbolo (SymbolKind)
-      fort_type  — tipo Fortran (FortranType)
-      dims       — dimensões se for array; lista vazia para escalares
-      intent     — intent do parâmetro (subroutine/function)
-      value      — valor inicial (PARAMETER ou inicialização)
-      param_list — lista de parâmetros (FUNCTION / SUBROUTINE)
-      return_type— tipo de retorno (apenas FUNCTION)
-      recursive  — True se RECURSIVE
-      declared_at— número de linha da declaração
+    Entrada na tabela de símbolos
     """
     name:        str
     kind:        SymbolKind
@@ -119,20 +96,13 @@ class Symbol:
         return ' '.join(parts)
  
  
-# ─────────────────────────────────────────────────────────────
+
 # Âmbito (Scope)
-# ─────────────────────────────────────────────────────────────
+
  
 class Scope:
     """
-    Um âmbito léxico (programa principal, subroutine ou function).
- 
-    Atributos:
-      name       — nome do âmbito
-      kind       — ScopeKind
-      symbols    — tabela de símbolos local {nome_upper: Symbol}
-      implicit_none — True se IMPLICIT NONE estiver activo
-      parent     — âmbito pai (None para o âmbito de topo)
+    Um âmbito léxico (programa principal, subroutine ou function)
     """
  
     def __init__(
@@ -148,7 +118,7 @@ class Scope:
         self.parent: Optional["Scope"] = parent
         self._errors: List[str] = []
  
-    # ── inserção ──────────────────────────────────────────────
+    # inserção
  
     def declare(self, symbol: Symbol) -> None:
         """
@@ -163,7 +133,7 @@ class Scope:
             )
         self.symbols[key] = symbol
  
-    # ── consulta ──────────────────────────────────────────────
+    # consulta 
  
     def lookup_local(self, name: str) -> Optional[Symbol]:
         """Procura apenas neste âmbito."""
@@ -178,7 +148,7 @@ class Scope:
             return self.parent.lookup(name)
         return None
  
-    # ── implicit typing ───────────────────────────────────────
+    # implicit typing
  
     def implicit_type(self, name: str) -> FortranType:
         """
@@ -192,7 +162,7 @@ class Scope:
             return FortranType.INTEGER
         return FortranType.REAL
  
-    # ── utilitários ───────────────────────────────────────────
+    # utilitários
  
     def all_symbols(self) -> List[Symbol]:
         return list(self.symbols.values())
@@ -209,22 +179,13 @@ class Scope:
         return f"Scope(kind={self.kind.name}, name='{self.name}', symbols={list(self.symbols.keys())})"
  
  
-# ─────────────────────────────────────────────────────────────
+
 # Context — pilha de âmbitos
-# ─────────────────────────────────────────────────────────────
+
  
 class Context:
     """
-    Pilha de âmbitos léxicos.
- 
-    Interface principal:
-      enter_scope(name, kind)    — empurra novo âmbito
-      exit_scope()               — remove o âmbito actual
-      declare(symbol)            — declara no âmbito actual
-      lookup(name)               — procura da folha até à raiz
-      set_implicit_none()        — activa IMPLICIT NONE no âmbito actual
-      current_scope              — âmbito do topo
- 
+    Pilha de âmbitos léxicos
     Erros semânticos são acumulados em self.errors (lista de strings)
     para que o compilador possa reportar todos de uma vez.
     """
@@ -239,7 +200,7 @@ class Context:
         self.in_subprogram: bool = False
         self.label_count: int = 0
  
-    # ── gestão de âmbitos ─────────────────────────────────────
+    # gestão de âmbitos
  
     def enter_scope(self, name: str, kind: ScopeKind) -> Scope:
         """Cria e empurra um novo âmbito."""
@@ -264,7 +225,7 @@ class Context:
     def depth(self) -> int:
         return len(self._stack)
  
-    # ── declaração e consulta ─────────────────────────────────
+    # declaração e consulta 
  
     def declare(self, symbol: Symbol) -> bool:
         """
@@ -290,7 +251,7 @@ class Context:
             return None
         return self.current_scope.lookup_local(name)
  
-    # ── IMPLICIT NONE ─────────────────────────────────────────
+    # IMPLICIT NONE 
  
     def set_implicit_none(self) -> None:
         self.current_scope.implicit_none = True
@@ -298,7 +259,7 @@ class Context:
     def is_implicit_none(self) -> bool:
         return self.current_scope.implicit_none
  
-    # ── tipo implícito ────────────────────────────────────────
+    # tipo implícito
  
     def resolve_type(self, name: str, explicit_type: Optional[FortranType] = None) -> FortranType:
         """
@@ -320,7 +281,7 @@ class Context:
             return FortranType.UNKNOWN
         return self.current_scope.implicit_type(name)
  
-    # ── utilitários de relatório ──────────────────────────────
+    # utilitários de relatório 
  
     def error(self, msg: str) -> None:
         """Regista um erro semântico."""
@@ -346,9 +307,9 @@ class Context:
         return f"Context([{scopes}], errors={len(self.errors)})"
  
  
-# ─────────────────────────────────────────────────────────────
-# Fábrica de símbolos — helpers para o parser/visitor
-# ─────────────────────────────────────────────────────────────
+
+# helpers para o parser/visitor
+
  
 def make_variable(
     name: str,
