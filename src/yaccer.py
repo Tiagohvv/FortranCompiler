@@ -1,13 +1,16 @@
 import argparse
+import os
 import sys
 
 import ply.yacc as yacc
-from lexer import lexer, tokens  # noqa: F401  (tokens é necessário para o PLY)
+from lexer import lexer, tokens
 from astree import *
+from context import Context
+from utils_loader import load_utilities
 
-# ─────────────────────────────────────────────────────────────
+
 # Precedências
-# ─────────────────────────────────────────────────────────────
+
 
 precedence = (
     ('left',  'EQV', 'NEQV'),
@@ -23,9 +26,9 @@ precedence = (
 )
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Estrutura de topo
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_program(p):
     """program : executableProgram"""
@@ -48,9 +51,9 @@ def p_programUnit(p):
     p[0] = p[1]
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Programa principal
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_mainProgram_named(p):
     """mainProgram : PROGRAM NAME mainRange
@@ -81,9 +84,9 @@ def p_endProgramStmt(p):
 
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # DO
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_doConstruct(p):
     """doConstruct : labelDoStmt
@@ -139,9 +142,9 @@ def p_loopControl_while(p):
     
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Corpo
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_body_one(p):
     """body : bodyConstruct"""
@@ -195,9 +198,9 @@ def p_actionStmt(p):
     p[0] = p[1]
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Declarações de tipo
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_typeDeclarationStmt(p):
     """typeDeclarationStmt : typeSpec entityDeclList"""
@@ -339,9 +342,9 @@ def p_assumedSizeSpec_dims_lower_star(p):
     p[0] = AssumedSizeSpecNode(explicit_dims=p[1], lower_star=p[3])
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # PARAMETER
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_parameterStmt(p):
     """parameterStmt : PARAMETER LPAREN namedConstantDefList RPAREN"""
@@ -363,9 +366,9 @@ def p_namedConstantDef(p):
     p[0] = NamedConstantDefNode(name=p[1], value=p[3])
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Atribuição
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_assignmentStmt_scalar(p):
     """assignmentStmt : NAME ASSIGN expression"""
@@ -377,9 +380,9 @@ def p_assignmentStmt_array(p):
     p[0] = AssignmentNode(name=p[1], subscripts=p[3], value=p[6])
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # IF
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_ifConstruct_full(p):
     """ifConstruct : ifThenStmt body elseIfConstructList elseConstructOpt endIfStmt"""
@@ -453,9 +456,9 @@ def p_ifStmt(p):
 
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # GOTO, CONTINUE, STOP, RETURN
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_gotoStmt(p):
     """gotoStmt : GOTO ICON
@@ -484,9 +487,9 @@ def p_returnStmt(p):
     p[0] = ReturnNode()
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # I/O
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_printStmt_list(p):
     """printStmt : PRINT STAR COMMA outputItemList"""
@@ -548,9 +551,9 @@ def p_inputItem_array(p):
     p[0] = InputItemNode(name=p[1], subscripts=p[3])
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # SUBROUTINE
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_subroutineSubprogram(p):
     """subroutineSubprogram : SUBROUTINE NAME subroutineParList body endSubroutineStmt
@@ -621,9 +624,9 @@ def p_subroutineArg(p):
     p[0] = SubroutineArgNode(value=p[1])
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # FUNCTION 
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_functionSubprogram_typed(p):
     """functionSubprogram : typeSpec FUNCTION NAME functionParList body endFunctionStmt
@@ -659,9 +662,9 @@ def p_endFunctionStmt(p):
     p[0] = None
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Expressões
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_expression(p):
     """expression : level5Expr"""
@@ -838,9 +841,9 @@ def p_primary_paren(p):
     p[0] = p[2]
 
 
-# ─────────────────────────────────────────────────────────────
+
 # Subscritos de array
-# ─────────────────────────────────────────────────────────────
+
 
 def p_sectionSubscriptList_one(p):
     """sectionSubscriptList : sectionSubscript"""
@@ -882,9 +885,9 @@ def p_sectionSubscript_stride(p):
     p[0] = SubscriptSectionNode(lower=p[1], upper=p[3], stride=p[5])
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Tratamento de erros
-# ═══════════════════════════════════════════════════════════════
+
 
 def p_error(p):
     if p:
@@ -893,9 +896,9 @@ def p_error(p):
         print("Erro sintático: fim de ficheiro inesperado")
 
 
-# ═══════════════════════════════════════════════════════════════
+
 # Construção do parser
-# ═══════════════════════════════════════════════════════════════
+
 
 parser = yacc.yacc(debug=False, write_tables=False)
 
@@ -907,14 +910,27 @@ def parse_file(path: str):
     return parser.parse(source, lexer=lexer)
 
 
+def compile_to_vm(ast: ASTNode) -> str:
+    context = Context()
+    body_code = ast.to_vm(context)
+    body_lines = [line for line in body_code.splitlines() if line]
+    allocations = ["PUSHI 0"] * context.next_offset
+    utils_path = os.path.join(os.path.dirname(__file__), "..", "utils")
+    support_functions = load_utilities(utils_path)
+    return "\n".join(allocations + ["START"] + body_lines + ["STOP"] + support_functions)
+
+
 def main(argv=None):
     parser_cli = argparse.ArgumentParser(
         description="Parse um ficheiro Fortran 90 e imprime a AST."
     )
     parser_cli.add_argument("path", help="caminho para o ficheiro Fortran 90")
     args = parser_cli.parse_args(argv)
+
     ast = parse_file(args.path)
+    code = compile_to_vm(ast) if ast else "Parsing falhou"
     print(ast.to_string() if ast else "Parsing falhou")
+    print(code)
 
 
 if __name__ == "__main__":
