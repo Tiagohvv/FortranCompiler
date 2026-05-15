@@ -1,4 +1,6 @@
 PROGRAM test_dce
+  ! Expected: ISTO APARECE
+  ! (O resto deve ser removido pela otimização de Código Morto)
   IF (.FALSE.) THEN
     PRINT *, 'ISTO NUNCA DEVE APARECER'
   END IF

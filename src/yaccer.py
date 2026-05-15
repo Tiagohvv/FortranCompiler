@@ -183,7 +183,7 @@ def p_executableConstruct(p):
     if len(p) == 2:
         p[0] = p[1]
     else:
-        p[0] = p[2]
+        p[0] = LabeledStatementNode(label=p[1], stmt=p[2])
 
 def p_actionStmt(p):
     """actionStmt : assignmentStmt

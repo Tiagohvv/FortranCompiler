@@ -154,8 +154,8 @@ def t_ICON(t):
 
 # Strings delimitadas
 def t_SCON(t):
-    r"'[^']*'"
-    t.value = t.value[1:-1] # Remove as ' ' do texto
+    r"('[^']*')|(\"[^\"]*\")"
+    t.value = t.value[1:-1] # Remove as aspas do texto
     return t
 
 # Identificadores
@@ -166,7 +166,7 @@ def t_ID(t):
 
 # Ignorar comentários
 def t_COMMENT(t):
-    r'^(!).*'
+    r'!.*'
     t.lexer.lineno += t.value.count("\n")
     pass
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, List, Optional
 
-from context import Context, FortranType, ScopeKind, make_array, make_variable
+from context import Context, FortranType, ScopeKind, SymbolKind, ArrayDimension, make_array, make_variable, make_parameter
 
 
 
@@ -174,11 +174,13 @@ class TypeDeclarationNode(ASTNode):
             )
             size = 1 if is_dynamic else _vm_static_array_size(specs)
 
-            symbol = make_array(entity.name, fort_type, []) if is_array else make_variable(entity.name, fort_type)
+            symbol = make_array(entity.name, fort_type, [ArrayDimension() for _ in specs]) if is_array else make_variable(entity.name, fort_type)
             existing = context.lookup_local(entity.name)
             if existing and is_array:
                 key = entity.name.upper()
                 existing.fort_type = fort_type
+                existing.kind = SymbolKind.ARRAY
+                existing.dims = [ArrayDimension() for _ in specs]
                 context.parameter_refs.add(key)
                 context.array_storage[key] = "parameter"
                 context.array_lower_bounds[key] = [
@@ -572,6 +574,17 @@ class GotoNode(ASTNode):
         return f"JUMP label{self.label}"
 
 
+class LabeledStatementNode(ASTNode):
+    def __init__(self, label: int, stmt: ASTNode) -> None:
+        super().__init__(label=label, stmt=stmt)
+    def to_string(self, indent: int = 0) -> str:
+        s = f"{self._ind(indent)}LabeledStatement(label={self.label})\n"
+        s += self._child(self.stmt, indent)
+        return s
+    def to_vm(self, context: Context) -> str:
+        return _vm_lines(f"label{self.label}:", self.stmt.to_vm(context))
+
+
 class ContinueNode(ASTNode):
     """continueStmt : CONTINUE"""
 
@@ -906,6 +919,11 @@ class BinaryOpNode(ASTNode):
             }
             op = mapping.get(self.op)
             if op:
+                if op in ("SUP", "INF", "SUPEQ", "INFEQ", "ADD", "SUB", "MUL", "DIV") and (
+                    _vm_infer_type(context, self.left) == FortranType.REAL or
+                    _vm_infer_type(context, self.right) == FortranType.REAL
+                ):
+                    op = "F" + op
                 code.append(op)
             else:
                 context.error(f"Unsupported binary operator: {self.op}")
@@ -957,7 +975,8 @@ class ArrayAccessNode(ASTNode):
         return s
 
     def to_vm(self, context: Context) -> str:
-        if self.name.upper() not in context.symbol_offsets:
+        symbol = context.lookup(self.name)
+        if not symbol or not symbol.is_array():
             return _vm_function_call(context, self.name, self.subscripts)
         return _vm_lines(_vm_address(context, self.name, self.subscripts), "LOAD 0")
 
@@ -1275,8 +1294,16 @@ def _vm_infer_type(context: Context, node: ASTNode) -> FortranType:
         sym = context.lookup(node.name)
         if sym:
             return sym.fort_type
+        if node.name.upper() in ("ABS", "SIGN", "MIN", "MAX"):
+            return FortranType.INTEGER
+        if node.name.upper() in ("FABS", "FSIGN", "FMIN", "FMAX", "LOG10", "SQRT", "SIN", "COS", "TAN", "EXP", "LOG"):
+            return FortranType.REAL
     if isinstance(node, BinaryOpNode):
-        return _vm_infer_type(context, node.left)
+        t1 = _vm_infer_type(context, node.left)
+        t2 = _vm_infer_type(context, node.right)
+        if t1 == FortranType.REAL or t2 == FortranType.REAL:
+            return FortranType.REAL
+        return FortranType.INTEGER
     return FortranType.INTEGER
 
 

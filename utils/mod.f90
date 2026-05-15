@@ -1,0 +1,6 @@
+INTEGER FUNCTION MOD(N, M)
+    INTEGER N, M, QUOT
+    QUOT = N / M
+    MOD = N - (QUOT * M)
+    RETURN
+END

@@ -1,0 +1,10 @@
+INTEGER FUNCTION SIGN(A, B)
+    INTEGER A, B, MAG
+    MAG = ABS(A)
+    IF (B .LT. 0) THEN
+        SIGN = -MAG
+    ELSE
+        SIGN = MAG
+    ENDIF
+    RETURN
+END

@@ -1,4 +1,5 @@
 PROGRAM TESTARRAY
+  ! Expected (if size >= 5): NUMS(1): 12, NUMS(2): 20, NUMS(5): 50, NUMS(1): 12
   PRINT *, 'enter the size of the array:'
   INTEGER SIZE
   READ *, SIZE

@@ -15,7 +15,6 @@ def load_utilities(utils_dir: str, context: Context) -> List[str]:
             stem = filename.removesuffix(".vm").upper()
             manual_stems.add(stem)
             with open(path, "r", encoding="utf-8") as f:
-                all_code.append(f"\n// --- Utility: {filename} (Manual VM) ---")
                 all_code.extend([line.strip() for line in f.readlines()])
 
     parse_file = None
@@ -31,7 +30,6 @@ def load_utilities(utils_dir: str, context: Context) -> List[str]:
             ast = parse_file(path)
             if ast:
                 code = ast.to_vm(context)
-                all_code.append(f"\n// --- Utility: {filename} (Compiled from Fortran) ---")
                 all_code.append(code)
 
     return all_code
