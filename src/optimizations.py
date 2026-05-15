@@ -151,6 +151,55 @@ def optimize_vm_code(code: str) -> str:
                     i += 3
                     continue
 
+            # (IF .TRUE. / IF .FALSE.)
+            if i + 1 < len(lines):
+                l1 = lines[i]
+                l2 = lines[i+1]
+                m_const = re.match(r"^PUSHI\s+(-?\d+)$", l1)
+                m_jz = re.match(r"^JZ\s+(\S+)$", l2)
+                m_jnz = re.match(r"^JNZ\s+(\S+)$", l2)
+                
+                if m_const:
+                    val = int(m_const.group(1))
+                    if m_jz:
+                        label = m_jz.group(1)
+                        if val == 0:
+                            new_lines.append(f"JUMP {label}")
+                        changed = True
+                        i += 2
+                        continue
+                    elif m_jnz:
+                        label = m_jnz.group(1)
+                        if val != 0:
+                            new_lines.append(f"JUMP {label}")
+                        changed = True
+                        i += 2
+                        continue
+
+            # Clean up jumps to next line
+            if i + 1 < len(lines):
+                l1 = lines[i]
+                l2 = lines[i+1]
+                m_jump = re.match(r"^JUMP\s+(\S+)$", l1)
+                m_label = re.match(r"^(\S+):$", l2)
+                if m_jump and m_label and m_jump.group(1) == m_label.group(1):
+                    changed = True
+                    i += 1
+                    continue
+
+            # Dead Code Elimination
+            l1 = lines[i]
+            if re.match(r"^(JUMP\s+\S+|RETURN|STOP)$", l1):
+                new_lines.append(l1)
+                i += 1
+                # Remove everything until a label or end of file is found
+                dead_start = i
+                while i < len(lines) and not re.match(r"^(\S+:|//)", lines[i]):
+                    i += 1
+                if i > dead_start:
+                    changed = True
+                continue
+
             new_lines.append(lines[i])
             i += 1
             
