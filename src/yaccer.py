@@ -7,6 +7,7 @@ from lexer import lexer, tokens
 from astree import *
 from context import Context
 from utils_loader import load_utilities
+from optimizations import optimize_vm_code, fold_constants
 
 
 # Precedências
@@ -910,7 +911,10 @@ def parse_file(path: str):
     with open(path, "r", encoding="utf-8") as handle:
         source = handle.read()
     lexer.lineno = 1
-    return parser.parse(source, lexer=lexer)
+    ast = parser.parse(source, lexer=lexer)
+    if ast:
+        ast = fold_constants(ast)
+    return ast
 
 
 def compile_to_vm(ast: ASTNode) -> str:
@@ -921,7 +925,9 @@ def compile_to_vm(ast: ASTNode) -> str:
     allocations = ["PUSHI 0"] * context.next_offset
     utils_path = os.path.join(os.path.dirname(__file__), "..", "utils")
     support_functions = load_utilities(utils_path, context)
-    return "\n".join(allocations + ["START"] + body_lines + ["STOP"] + subprogram_lines + support_functions)
+    
+    full_code = "\n".join(allocations + ["START"] + body_lines + ["STOP"] + subprogram_lines + support_functions)
+    return optimize_vm_code(full_code)
 
 
 def _split_program_vm(ast: ASTNode, context: Context) -> tuple[str, str]:
