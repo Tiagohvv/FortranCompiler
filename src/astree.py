@@ -175,11 +175,28 @@ class TypeDeclarationNode(ASTNode):
             size = 1 if is_dynamic else _vm_static_array_size(specs)
 
             symbol = make_array(entity.name, fort_type, []) if is_array else make_variable(entity.name, fort_type)
+            existing = context.lookup_local(entity.name)
+            if existing and is_array:
+                key = entity.name.upper()
+                existing.fort_type = fort_type
+                context.parameter_refs.add(key)
+                context.array_storage[key] = "parameter"
+                context.array_lower_bounds[key] = [
+                    spec.lower if isinstance(spec, ExplicitShapeSpecNode) and spec.lower else IntLiteralNode(1)
+                    for spec in specs
+                ]
+                continue
+            if existing and entity.name.upper() in context.parameter_refs:
+                existing.fort_type = fort_type
+                continue
+            if existing:
+                existing.fort_type = fort_type
+                continue
             if context.declare(symbol):
                 context.symbol_offsets[symbol.name.upper()] = context.next_offset
                 context.next_offset += 1 if is_dynamic else size
                 if is_array:
-                    key = sProgramUniymbol.name.upper()
+                    key = symbol.name.upper()
                     context.array_storage[key] = "dynamic" if is_dynamic else "static"
                     context.array_lower_bounds[key] = [
                         spec.lower if isinstance(spec, ExplicitShapeSpecNode) and spec.lower else IntLiteralNode(1)
@@ -198,7 +215,7 @@ class TypeDeclarationNode(ASTNode):
 
 
 class TypeSpecNode(ASTNode):
-    """typeSpec - tipo base (INTEGER, REAL, LOGICAL, CHARACTER, DOUBLEPRECISION)"""
+    """typeSpec - tipo base (INTEGER, REAL, LOGICAL, CHARACTER)"""
 
     def __init__(self, name: str, kind_expr: Optional["ExprNode"] = None, char_len: Optional["ExprNode"] = None) -> None:
         super().__init__(name=name, kind_expr=kind_expr, char_len=char_len)
@@ -708,9 +725,11 @@ class SubroutineNode(ASTNode):
         old_offsets = context.symbol_offsets
         old_next = context.next_offset
         old_subprogram = context.in_subprogram
+        old_parameter_refs = context.parameter_refs
         context.symbol_offsets = {}
         context.next_offset = 0
         context.in_subprogram = True
+        context.parameter_refs = {param.upper() for param in self.params}
         context.enter_scope(self.name, ScopeKind.SUBROUTINE)
 
         code = [f"\n// --- Subroutine {self.name} ---", f"{self.name.lower()}:"]
@@ -733,6 +752,7 @@ class SubroutineNode(ASTNode):
         context.symbol_offsets = old_offsets
         context.next_offset = old_next
         context.in_subprogram = old_subprogram
+        context.parameter_refs = old_parameter_refs
         return _vm_lines(*code)
 
 
@@ -748,8 +768,9 @@ class CallStmtNode(ASTNode):
         return s
 
     def to_vm(self, context: Context) -> str:
-        args = [arg.to_vm(context) for arg in self.args]
-        return _vm_lines(*args, f"PUSHA {self.name.lower()}", "CALL")
+        arg_code, cleanup_count = _vm_call_arguments(context, [arg.value for arg in self.args])
+        cleanup = f"POP {cleanup_count}" if cleanup_count else ""
+        return _vm_lines(arg_code, f"PUSHA {self.name.lower()}", "CALL", cleanup)
 
 
 class SubroutineArgNode(ASTNode):
@@ -765,7 +786,7 @@ class SubroutineArgNode(ASTNode):
         return s
 
     def to_vm(self, context: Context) -> str:
-        return self.value.to_vm(context)
+        return _vm_reference_arg(context, self.value)
 
 
 
@@ -803,9 +824,11 @@ class FunctionNode(ASTNode):
         old_offsets = context.symbol_offsets
         old_next = context.next_offset
         old_subprogram = context.in_subprogram
+        old_parameter_refs = context.parameter_refs
         context.symbol_offsets = {}
         context.next_offset = 0
         context.in_subprogram = True
+        context.parameter_refs = set()
         context.enter_scope(self.name, ScopeKind.FUNCTION)
 
         code = [f"\n// --- Function {self.name} ---", f"{self.name.lower()}:"]
@@ -831,6 +854,7 @@ class FunctionNode(ASTNode):
         context.symbol_offsets = old_offsets
         context.next_offset = old_next
         context.in_subprogram = old_subprogram
+        context.parameter_refs = old_parameter_refs
         return _vm_lines(*code)
 
 
@@ -933,6 +957,8 @@ class ArrayAccessNode(ASTNode):
         return s
 
     def to_vm(self, context: Context) -> str:
+        if self.name.upper() not in context.symbol_offsets:
+            return _vm_function_call(context, self.name, self.subscripts)
         return _vm_lines(_vm_address(context, self.name, self.subscripts), "LOAD 0")
 
 
@@ -1109,6 +1135,8 @@ def _vm_variable_load(context: Context, name: str) -> str:
     if offset is None:
         context.error(f"Undefined variable: {name}")
         return ""
+    if name.upper() in context.parameter_refs:
+        return _vm_lines(f"PUSHL {offset}", "LOAD 0")
     return f"PUSHL {offset}" if context.in_subprogram else f"PUSHG {offset}"
 
 
@@ -1117,7 +1145,91 @@ def _vm_variable_store(context: Context, name: str) -> str:
     if offset is None:
         context.error(f"Undefined variable: {name}")
         return ""
+    if name.upper() in context.parameter_refs:
+        return _vm_lines(f"PUSHL {offset}", "SWAP", "STORE 0")
     return f"STOREL {offset}" if context.in_subprogram else f"STOREG {offset}"
+
+
+def _vm_variable_address(context: Context, name: str) -> str:
+    offset = context.symbol_offsets.get(name.upper())
+    if offset is None:
+        context.error(f"Undefined variable: {name}")
+        return ""
+    if name.upper() in context.parameter_refs:
+        return f"PUSHL {offset}"
+    base = "PUSHFP" if context.in_subprogram else "PUSHGP"
+    return _vm_lines(base, f"PUSHI {offset}", "PADD")
+
+
+def _vm_call_arguments(context: Context, args: List[ASTNode]) -> tuple[str, int]:
+    expression_args = [_vm_needs_argument_temp(arg) for arg in args]
+    temp_count = sum(1 for needs_temp in expression_args if needs_temp)
+
+    code = []
+    if context.in_subprogram:
+        code.extend("PUSHI 0" for _ in range(temp_count))
+
+    next_temp_index = 0
+    for arg, needs_temp in zip(args, expression_args):
+        if needs_temp:
+            temp_offset = context.next_offset + next_temp_index
+            next_temp_index += 1
+            code.append(arg.to_vm(context))
+            code.append(f"STOREL {temp_offset}" if context.in_subprogram else f"STOREG {temp_offset}")
+            code.append(_vm_temp_address(context, temp_offset))
+        else:
+            code.append(_vm_reference_arg(context, arg))
+
+    if not context.in_subprogram:
+        context.next_offset += temp_count
+        temp_count = 0
+    return _vm_lines(*code), len(args) + temp_count
+
+
+def _vm_needs_argument_temp(node: ASTNode) -> bool:
+    if isinstance(node, VariableNode):
+        return False
+    if isinstance(node, ArrayAccessNode):
+        return False
+    if isinstance(node, UnaryOpNode) and node.op == "+":
+        return _vm_needs_argument_temp(node.operand)
+    return True
+
+
+def _vm_temp_address(context: Context, offset: int) -> str:
+    base = "PUSHFP" if context.in_subprogram else "PUSHGP"
+    return _vm_lines(base, f"PUSHI {offset}", "PADD")
+
+
+def _vm_reference_arg(context: Context, node: ASTNode) -> str:
+    if isinstance(node, VariableNode):
+        return _vm_variable_address(context, node.name)
+    if isinstance(node, ArrayAccessNode):
+        return _vm_address(context, node.name, node.subscripts)
+    if isinstance(node, UnaryOpNode) and node.op == "+":
+        return _vm_reference_arg(context, node.operand)
+    context.error("Subroutine arguments must be variables")
+    return node.to_vm(context)
+
+
+def _vm_function_call(context: Context, name: str, args: List[ASTNode]) -> str:
+    arg_code = [_vm_function_arg(context, arg) for arg in args]
+    cleanup = f"POP {len(arg_code) - 1}" if len(arg_code) > 1 else ""
+    return _vm_lines(*arg_code, f"PUSHA {name.lower()}", "CALL", cleanup)
+
+
+def _vm_function_arg(context: Context, node: ASTNode) -> str:
+    if isinstance(node, SubscriptNode):
+        return _vm_function_arg(context, node.index)
+    if isinstance(node, VariableNode) and _vm_is_array_symbol(context, node.name):
+        return _vm_variable_address(context, node.name)
+    return node.to_vm(context)
+
+
+def _vm_is_array_symbol(context: Context, name: str) -> bool:
+    key = name.upper()
+    symbol = context.lookup(name)
+    return key in context.array_storage or bool(symbol and symbol.is_array())
 
 
 def _vm_address(context: Context, name: str, subscripts: Optional[List[ASTNode]]) -> str:
@@ -1130,6 +1242,8 @@ def _vm_address(context: Context, name: str, subscripts: Optional[List[ASTNode]]
     storage = context.array_storage.get(key, "static")
     if storage == "dynamic":
         code = [_vm_variable_load(context, name)]
+    elif key in context.parameter_refs:
+        code = [f"PUSHL {offset}"]
     else:
         code = ["PUSHFP" if context.in_subprogram else "PUSHGP", f"PUSHI {offset}", "PADD"]
 
@@ -1154,6 +1268,10 @@ def _vm_infer_type(context: Context, node: ASTNode) -> FortranType:
     if isinstance(node, LogicalLiteralNode):
         return FortranType.LOGICAL
     if isinstance(node, VariableNode):
+        sym = context.lookup(node.name)
+        if sym:
+            return sym.fort_type
+    if isinstance(node, ArrayAccessNode):
         sym = context.lookup(node.name)
         if sym:
             return sym.fort_type

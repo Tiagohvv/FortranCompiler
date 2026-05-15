@@ -19,7 +19,6 @@ class SymbolKind(Enum):
 class FortranType(Enum):
     INTEGER          = 'INTEGER'
     REAL             = 'REAL'
-    DOUBLEPRECISION = 'DOUBLEPRECISION'
     LOGICAL          = 'LOGICAL'
     CHARACTER        = 'CHARACTER'
     UNKNOWN          = 'UNKNOWN'
@@ -29,7 +28,6 @@ class FortranType(Enum):
         mapping = {
             'INTEGER': FortranType.INTEGER,
             'REAL': FortranType.REAL,
-            'DOUBLEPRECISION': FortranType.DOUBLEPRECISION,
             'LOGICAL': FortranType.LOGICAL,
             'CHARACTER': FortranType.CHARACTER,
         }
@@ -194,6 +192,7 @@ class Context:
         self._stack: List[Scope] = []
         self.errors: List[str] = []
         self.symbol_offsets: Dict[str, int] = {}
+        self.parameter_refs: set[str] = set()
         self.array_storage: Dict[str, str] = {}
         self.array_lower_bounds: Dict[str, List[Any]] = {}
         self.next_offset: int = 0

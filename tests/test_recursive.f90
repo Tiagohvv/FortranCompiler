@@ -1,0 +1,14 @@
+PROGRAM RECURSIVELOOP
+    INTEGER N
+    N = 5
+    CALL COUNTDOWN(N)
+END
+
+Recursive SUBROUTINE COUNTDOWN(N)
+    INTEGER N
+    IF (N .GT. 0) THEN
+        PRINT *, 'N = ', N
+        CALL COUNTDOWN(N - 1)
+    ENDIF
+    RETURN
+END

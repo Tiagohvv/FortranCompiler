@@ -77,7 +77,6 @@ objectName
 typeSpec
     : INTEGER
     | REAL
-    | DOUBLEPRECISION
     | LOGICAL
     | CHARACTER
     | CHARACTER STAR charLength

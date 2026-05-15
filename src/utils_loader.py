@@ -2,7 +2,7 @@ import os
 from typing import List
 from context import Context
 
-def load_utilities(utils_dir: str) -> List[str]:
+def load_utilities(utils_dir: str, context: Context) -> List[str]:
     """Loads manual VM utilities before falling back to compiling .f90 utilities."""
     all_code = []
     if not os.path.exists(utils_dir):
@@ -30,7 +30,7 @@ def load_utilities(utils_dir: str) -> List[str]:
                 from yaccer import parse_file
             ast = parse_file(path)
             if ast:
-                code = ast.to_vm(Context())
+                code = ast.to_vm(context)
                 all_code.append(f"\n// --- Utility: {filename} (Compiled from Fortran) ---")
                 all_code.append(code)
 

@@ -25,6 +25,7 @@ reserved = {
     'RETURN': 'RETURN',
     'SUBROUTINE': 'SUBROUTINE',
     'FUNCTION': 'FUNCTION',
+    'RECURSIVE': 'RECURSIVE',
     'CALL': 'CALL',
     'PARAMETER': 'PARAMETER',
 }
@@ -35,7 +36,7 @@ tokens = [
     'POWER', 'CONCATOP',
     'TRUE', 'FALSE', 'LE', 'GE', 'EQ', 'NE', 'LT', 'GT',
     'EQV', 'NEQV', 'LAND', 'LOR', 'LNOT',
-    'DOUBLEPRECISION', 
+    'ENDPROGRAM', 'ENDSUBROUTINE', 'ENDFUNCTION',
 ] + list(reserved.values())
 
 t_COMMA = r','
@@ -50,13 +51,37 @@ t_COLON = r':'
 t_POWER = r'\*\*'
 t_CONCATOP = r'//'
 
-
 def t_ELSEIF(t):
-    r'(?i:ELSE)\s*(?i:IF)'
+    r'(?i:ELSE)[ \t]*(?i:IF)'
     raw = t.value
     t.type = 'ELSEIF'
     t.value = 'ELSEIF'
     t.lexer.lineno += raw.count("\n")
+    return t
+
+def t_ENDPROGRAM(t):
+    r'(?i:END)[ \t]+(?i:PROGRAM)'
+    t.value = 'END PROGRAM'
+    return t
+
+def t_ENDSUBROUTINE(t):
+    r'(?i:END)[ \t]+(?i:SUBROUTINE)'
+    t.value = 'END SUBROUTINE'
+    return t
+
+def t_ENDFUNCTION(t):
+    r'(?i:END)[ \t]+(?i:FUNCTION)'
+    t.value = 'END FUNCTION'
+    return t
+
+def t_ENDDO(t):
+    r'(?i:END)[ \t]+(?i:DO)'
+    t.value = 'END DO'
+    return t
+
+def t_ENDIF(t):
+    r'(?i:END)[ \t]+(?i:IF)'
+    t.value = 'END IF'
     return t
 
 def t_TRUE(t):

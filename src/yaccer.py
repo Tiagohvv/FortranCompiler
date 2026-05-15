@@ -77,8 +77,8 @@ def p_mainRange_empty(p):
 
 def p_endProgramStmt(p):
     """endProgramStmt : END
-                      | END PROGRAM
-                      | END PROGRAM NAME"""
+                      | ENDPROGRAM
+                      | ENDPROGRAM NAME"""
     p[0] = None
 
 
@@ -110,8 +110,7 @@ def p_blockDoConstruct_no_control(p):
 
 
 def p_endDoStmt(p):
-    """endDoStmt : ENDDO
-                 | END DO"""
+    """endDoStmt : ENDDO"""
     p[0] = None
 
 
@@ -255,11 +254,6 @@ def p_typeSpec_integer(p):
 def p_typeSpec_real(p):
     """typeSpec : REAL"""
     p[0] = TypeSpecNode(name='REAL')
-
-
-def p_typeSpec_double(p):
-    """typeSpec : DOUBLEPRECISION"""
-    p[0] = TypeSpecNode(name='DOUBLEPRECISION')
 
 
 def p_typeSpec_logical(p):
@@ -445,8 +439,7 @@ def p_elseConstructOpt_body(p):
 
 
 def p_endIfStmt(p):
-    """endIfStmt : ENDIF
-                 | END IF"""
+    """endIfStmt : ENDIF"""
     p[0] = None
 
 
@@ -556,10 +549,20 @@ def p_inputItem_array(p):
 
 
 def p_subroutineSubprogram(p):
-    """subroutineSubprogram : SUBROUTINE NAME subroutineParList body endSubroutineStmt
-                            | SUBROUTINE NAME subroutineParList endSubroutineStmt"""
-    body = p[4] if len(p) == 6 else None
-    p[0] = SubroutineNode(name=p[2], params=p[3], body=body)
+    """subroutineSubprogram : recursiveOpt SUBROUTINE NAME subroutineParList body endSubroutineStmt
+                            | recursiveOpt SUBROUTINE NAME subroutineParList endSubroutineStmt"""
+    body = p[5] if len(p) == 7 else None
+    p[0] = SubroutineNode(name=p[3], params=p[4], body=body, recursive=p[1])
+
+
+def p_recursiveOpt_recursive(p):
+    """recursiveOpt : RECURSIVE"""
+    p[0] = True
+
+
+def p_recursiveOpt_empty(p):
+    """recursiveOpt :"""
+    p[0] = False
 
 
 def p_subroutineParList_parens(p):
@@ -589,8 +592,8 @@ def p_subroutinePars_many(p):
 
 def p_endSubroutineStmt(p):
     """endSubroutineStmt : END
-                         | END SUBROUTINE
-                         | END SUBROUTINE NAME"""
+                         | ENDSUBROUTINE
+                         | ENDSUBROUTINE NAME"""
     p[0] = None
 
 
@@ -629,11 +632,11 @@ def p_subroutineArg(p):
 
 
 def p_functionSubprogram_typed(p):
-    """functionSubprogram : typeSpec FUNCTION NAME functionParList body endFunctionStmt
-                          | typeSpec FUNCTION NAME functionParList endFunctionStmt"""
-    params = p[4]
-    body = p[5] if len(p) == 7 else None
-    p[0] = FunctionNode(name=p[3], type_spec=p[1], params=params, result_var=None, body=body)
+    """functionSubprogram : recursiveOpt typeSpec FUNCTION NAME functionParList body endFunctionStmt
+                          | recursiveOpt typeSpec FUNCTION NAME functionParList endFunctionStmt"""
+    params = p[5]
+    body = p[6] if len(p) == 8 else None
+    p[0] = FunctionNode(name=p[4], type_spec=p[2], params=params, result_var=None, body=body, recursive=p[1])
 
 def p_functionParList_parens(p):
     """functionParList : LPAREN functionPars RPAREN"""
@@ -657,8 +660,8 @@ def p_functionPars_many(p):
 
 def p_endFunctionStmt(p):
     """endFunctionStmt : END
-                       | END FUNCTION
-                       | END FUNCTION NAME"""
+                       | ENDFUNCTION
+                       | ENDFUNCTION NAME"""
     p[0] = None
 
 
@@ -912,12 +915,28 @@ def parse_file(path: str):
 
 def compile_to_vm(ast: ASTNode) -> str:
     context = Context()
-    body_code = ast.to_vm(context)
+    body_code, subprogram_code = _split_program_vm(ast, context)
     body_lines = [line for line in body_code.splitlines() if line]
+    subprogram_lines = [line for line in subprogram_code.splitlines() if line]
     allocations = ["PUSHI 0"] * context.next_offset
     utils_path = os.path.join(os.path.dirname(__file__), "..", "utils")
-    support_functions = load_utilities(utils_path)
-    return "\n".join(allocations + ["START"] + body_lines + ["STOP"] + support_functions)
+    support_functions = load_utilities(utils_path, context)
+    return "\n".join(allocations + ["START"] + body_lines + ["STOP"] + subprogram_lines + support_functions)
+
+
+def _split_program_vm(ast: ASTNode, context: Context) -> tuple[str, str]:
+    if not isinstance(ast, ProgramNode):
+        return ast.to_vm(context), ""
+
+    body_code = []
+    subprogram_code = []
+    for unit in ast.units:
+        code = unit.to_vm(context)
+        if isinstance(unit, (SubroutineNode, FunctionNode)):
+            subprogram_code.append(code)
+        else:
+            body_code.append(code)
+    return "\n".join(body_code), "\n".join(subprogram_code)
 
 
 def main(argv=None):
