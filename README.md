@@ -9,16 +9,16 @@ O projeto está organizado em três componentes principais:
 1.  **Lexer (`lexer.py`)**:
     *   Responsável por analisar lexicalmente o código-fonte.
     *   Tokeniza palavras-chave, operadores, identificadores, literais numéricos e strings.
-    *   Lida com comentários (iniciados por `!`) e espaços em branco.
+    *   Lida com comentários e espaços em branco.
 
 2.  **Yacc (`yaccer.py`)**:
     *   Responsável pela análise sintática do código-fonte.
     *   Constrói uma Abstract Syntax Tree (AST) que representa a estrutura do programa.
-    *   Define a gramática da linguagem, incluindo estruturas de controle (DO, IF) e declarações (TYPE, PARAMETER).
+    *   Define a gramática da linguagem, incluindo estruturas de controlo e declarações.
 
 3.  **AST (`astree.py`)**:
     *   Define as classes que representam os nós da Abstract Syntax Tree.
-    *   Cada classe corresponde a uma construção sintática do programa (e.g., `ProgramNode`, `AssignmentNode`, `IfNode`).
+    *   Cada classe corresponde a uma construção sintática do programa (e.g., `ProgramNode`).
 
 ## Instalação e Uso
 
@@ -33,27 +33,10 @@ source venv/bin/activate
 
 ### Instalação de Dependências
 
-O projeto requer a biblioteca `ply`:
-
-```bash
-pip install ply
-```
+`pip install -r requirements.txt`
 
 ### Executando o Compilador
 
-Para analisar um arquivo Fortran de exemplo (e.g., `tests/test1.f90`) e gerar o AST:
+`python3 src/yaccer.py <test_path>` 
 
-```bash
-python3 src/yaccer.py tests/test1.f90
-```
-
-
-## Contribuições
-
-Este projeto é um exercício acadêmico para o curso de Processamento de Linguagens.
-
-## Todo
-
-- Remover strings que já não vão mais ser usadas
-- Otimizar o código
-- Adicionar mais testes
+`python3 run_benchmarks.py`
